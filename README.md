@@ -1,240 +1,556 @@
 # N-Body Particle Simulation
 
-A direct-gravity simulation and benchmark framework with sequential CPU, OpenMP CPU, naive CUDA, and tiled CUDA solvers. Build it on the machine where you intend to run it; binaries are specific to the operating system, CPU architecture, compiler, and CUDA environment.
+A C++ gravitational N-body simulation framework comparing four implementations of the direct \(O(N^2)\) algorithm:
 
-## Project folder
+1. **Sequential CPU** — single-threaded reference.
+2. **OpenMP CPU** — multithreaded implementation.
+3. **Naive CUDA GPU** — one GPU thread per target particle.
+4. **Tiled CUDA GPU** — shared-memory optimization that reduces redundant global-memory accesses.
+
+The project supports numerical correctness tests, CPU/GPU benchmarking, interactive visualization, and 60-second trajectory recordings.
+
+## 1. Physics
+
+All four performance backends calculate softened Newtonian gravitational acceleration:
+
+```math
+\mathbf{a}_i =
+G \sum_{j \ne i}
+m_j
+\frac{\mathbf{r}_j-\mathbf{r}_i}
+{\left(\lVert\mathbf{r}_j-\mathbf{r}_i\rVert^2+\epsilon^2\right)^{3/2}}
+```
+
+where:
+
+- $N$: total number of particles.
+- $\mathbf{r}_i$: position of particle $i$.
+- $m_j$: mass of particle $j$.
+- $G$: gravitational constant (default $G=1$).
+- $\epsilon$: gravitational softening parameter.
+
+The four performance implementations use **FP32 (float)** and **semi-implicit Euler integration**. CPU scientific solvers also support FP64 (double) and leapfrog integration. CUDA currently supports Euler only.
+
+## 2. Project Structure
 
 ```text
 N-Body-Particle-Simulation/
-├── build/                 local build output (generated, ignored by Git)
-├── include/               public C++ interfaces
-├── src/                   physics, solvers, apps, recording, viewer
+├── CMakeLists.txt
+├── README.md
+├── .gitignore
+├── build/                  # Generated executables (not committed)
+├── include/                # Shared C++ interfaces
+├── src/                    # Physics, CPU/CUDA solvers, apps, viewer
 ├── experiments/
-│   ├── configs/            five JSON experiment presets
-│   ├── recordings/         generated .nbody files and manifest
-│   └── results/            generated CSV files and manifest
-├── tests/                 correctness and scientific tests
-└── scripts/               benchmark helper
+│   ├── configs/            # Five simulation configurations
+│   ├── recordings/         # Generated .nbody trajectory files
+│   └── results/            # Benchmark CSVs and summaries
+├── tests/                  # Numerical and correctness tests
+└── scripts/                # Benchmark automation
 ```
 
-Run commands from this folder. `experiments/recordings/` contains six checked 1,800-frame files. `experiments/results/cpu-scaling-updated.csv` contains the recent CPU scaling sweep. Both folders have a README with their contents. Large generated files are excluded from Git; copy them separately when sharing a full working folder, or regenerate them with the commands below.
+Generated binaries, recordings, and benchmark CSVs are excluded from Git. The source code and configuration files are included.
 
-## Quick setup
+## 3. Simulation Scenarios
 
-Requirements: CMake 3.20+, C++17 compiler, and OpenMP. GLFW, GLEW, and OpenGL add the viewer. CUDA is optional and requires an NVIDIA GPU, driver, Toolkit, and compatible host compiler.
+Five deterministic initial-condition presets are available:
 
-### Linux
+| Scenario | Default particles | Description |
+|---|---:|---|
+| `two_body` | 2 | Two equal-mass particles initialized in a circular binary orbit. Used mainly for correctness testing. |
+| `plummer` | 2,048 | An approximately stable spherical stellar cluster with bound velocities. |
+| `disk` | 4,096 | A rotating stellar disk, without an external potential or central point mass. |
+| `encounter` | 4,096 | Two rotating galaxies initialized with inward bulk motion to produce an approaching encounter. |
+| `collapse` | 2,048 | A spherical particle distribution initially at rest, undergoing gravitational collapse. |
 
-Ubuntu/Debian example:
+Configuration files are located in:
+
+```text
+experiments/configs/
+├── two_body.json
+├── plummer.json
+├── disk.json
+├── encounter.json
+└── collapse.json
+```
+
+Each configuration specifies its initial seed, particle count, gravitational constant, softening, timestep, integrator, and recommended recording settings.
+
+For benchmarks, all backends use the same deterministic initial state and semi-implicit Euler integration.
+
+## 4. Download from GitHub
+
+On Linux, WSL2, Windows (Git), or TACC:
+
+```bash
+git clone https://github.com/YOUR_USERNAME/N-Body-Particle-Simulation.git
+cd N-Body-Particle-Simulation
+```
+
+Replace `YOUR_USERNAME` with the repository owner's username.
+
+For subsequent updates:
+
+```bash
+git pull --ff-only
+```
+
+Run the commands below from the project root.
+
+## 5. Building the Project
+
+### 5.1 Linux / Ubuntu / WSL2
+
+Install dependencies:
 
 ```bash
 sudo apt update
-sudo apt install build-essential cmake git libomp-dev libgl1-mesa-dev libglfw3-dev libglew-dev
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNBODY_ENABLE_CUDA=OFF -DNBODY_ENABLE_OPENGL=ON
-cmake --build build -j
-ctest --test-dir build --output-on-failure
+sudo apt install -y build-essential cmake git \
+    libomp-dev libgl1-mesa-dev libglfw3-dev libglew-dev
 ```
 
-For headless builds use `-DNBODY_ENABLE_OPENGL=OFF`. Other Linux distributions need equivalent development packages.
-
-### macOS
-
-Install Xcode command-line tools and Homebrew, then:
+Build CPU/OpenMP with OpenGL visualization:
 
 ```bash
-xcode-select --install
-brew install cmake libomp glfw glew
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DNBODY_ENABLE_CUDA=OFF \
-  -DNBODY_ENABLE_OPENGL=ON -DOpenMP_ROOT="$(brew --prefix libomp)"
-cmake --build build -j
+cmake -S . -B build \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DNBODY_ENABLE_CUDA=OFF \
+    -DNBODY_ENABLE_OPENGL=ON \
+    -DNBODY_BUILD_TESTS=ON
+
+cmake --build build -j 4
 ctest --test-dir build --output-on-failure
 ```
 
-Current Macs are CPU targets. CUDA 10.2 was NVIDIA's final macOS Toolkit release; use a supported Linux or Windows NVIDIA machine for CUDA ([NVIDIA release notes](https://docs.nvidia.com/cuda/archive/10.2/cuda-toolkit-release-notes/index.html)). If Homebrew OpenMP is not found, set `CMAKE_PREFIX_PATH` to `$(brew --prefix libomp)`.
+For a headless Linux machine, use `-DNBODY_ENABLE_OPENGL=OFF`.
 
-### Windows
+Executables are located in `build/`.
 
-Install Visual Studio 2022 with **Desktop development with C++**, CMake tools, and the Windows SDK. In Developer PowerShell:
+### 5.2 Windows (Visual Studio 2022)
+
+Requirements:
+
+- Visual Studio 2022 with **Desktop development with C++**.
+- CMake and Windows SDK.
+- Optional GLFW/GLEW development libraries for the OpenGL viewer.
+- Optional NVIDIA CUDA Toolkit for GPU builds.
+
+From **Developer PowerShell**, build the CPU/OpenMP version:
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
-  -DNBODY_ENABLE_CUDA=OFF -DNBODY_ENABLE_OPENGL=OFF -DNBODY_BUILD_TESTS=ON
+    -DNBODY_ENABLE_CUDA=OFF `
+    -DNBODY_ENABLE_OPENGL=OFF `
+    -DNBODY_BUILD_TESTS=ON
+
 cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Executables are under `build\Release\`. For the viewer, install GLFW and GLEW (for example, with [vcpkg](https://learn.microsoft.com/vcpkg/get_started/get-started)) and configure a fresh build folder with the vcpkg toolchain and `-DNBODY_ENABLE_OPENGL=ON`. MSVC OpenMP is enabled through CMake's OpenMP discovery ([MSVC OpenMP option](https://learn.microsoft.com/cpp/build/reference/openmp-enable-openmp-2-0-support)). For a Windows CUDA build, install an NVIDIA driver and a Toolkit supporting your Visual Studio version, then configure a fresh folder with `-DNBODY_ENABLE_CUDA=ON` and `-DNBODY_ENABLE_OPENGL=OFF`. See the [NVIDIA Toolkit compatibility/download page](https://developer.nvidia.com/cuda-downloads).
+Executables will be in:
 
-### Linux/Windows CUDA build
-
-On an NVIDIA machine with compatible `nvcc` and host compiler:
-
-```bash
-cmake -S . -B build-cuda -DCMAKE_BUILD_TYPE=Release \
-  -DNBODY_ENABLE_CUDA=ON -DNBODY_ENABLE_OPENGL=OFF -DNBODY_BUILD_TESTS=ON
-cmake --build build-cuda -j
-ctest --test-dir build-cuda --output-on-failure
+```text
+build\Release\
 ```
 
-Check `nvcc --version` and `nvidia-smi` first. If CUDA is unavailable, CMake reports that CUDA was disabled and builds CPU targets.
+To build the Windows interactive viewer, install GLFW and GLEW (for example through vcpkg), configure CMake with the appropriate vcpkg toolchain, and enable `NBODY_ENABLE_OPENGL=ON`.
 
-## Scenarios and physics
+To build CUDA on Windows, use a compatible Visual Studio version, NVIDIA driver, and CUDA Toolkit, then enable `NBODY_ENABLE_CUDA=ON`.
 
-All performance backends solve direct (O(N^2)) softened Newtonian gravity:
+**Note:** The default Windows commands above build headless CPU/OpenMP tools, not the graphical viewer.
 
-\[
-\mathbf a_i=G\sum_{j\ne i}m_j\frac{\mathbf r_j-\mathbf r_i}{(\lVert\mathbf r_j-\mathbf r_i\rVert^2+\epsilon^2)^{3/2}}.
-\]
+### 5.3 TACC Lonestar6 (CUDA GPU)
 
-`softening` means \(\epsilon\); the default dimensionless gravity constant is `G=1`. The shared performance path uses single precision and semi-implicit Euler. CPU scientific solvers use double precision and support leapfrog; CUDA currently supports Euler only. CUDA `rsqrtf()` can round differently from CPU square-root division. Unsafe fast math is off.
+Lonestar6 uses Linux, Slurm, and NVIDIA A100/H100 GPU nodes. Do not run benchmark workloads on login nodes.
 
-| Config | Default particles | Initial state and assumptions |
-|---|---:|---|
-| `two_body` | 2 | analytical equal-mass circular binary; correctness case |
-| `plummer` | 2,048 | Plummer density with bound isotropic velocities |
-| `disk` | 4,096 | flattened rotating disk; no central mass or external potential |
-| `encounter` | 4,096 | two rotating disks with inward bulk motion and preserved memberships |
-| `collapse` | 2,048 | spherical Plummer positions with zero initial velocity |
-
-Each `experiments/configs/*.json` file also defines the seed, gravity, softening, timestep, integrator, recommended steps, and 60-second/30-FPS playback defaults. CUDA runs with the four leapfrog configs must explicitly select `--integrator euler`.
-
-## Simulate and create recordings
-
-`nbody_simulate` runs headlessly. A recording defaults to 1,800 frames: the initial state plus 1,799 steps, sampled every step. Playback duration is not wall-clock runtime or physical simulation time. The writer refuses to overwrite an existing file, so choose a fresh name when rerunning.
-
-Run a selected preset:
+Connect:
 
 ```bash
-./build/nbody_simulate --backend sequential --config experiments/configs/two_body.json --steps 12566
-./build/nbody_simulate --backend openmp --threads 8 --config experiments/configs/disk.json \
-  --output experiments/recordings/disk-openmp-run.nbody
+ssh YOUR_TACC_USERNAME@ls6.tacc.utexas.edu
 ```
 
-Generate recordings for all five presets with OpenMP:
+After authentication, download the project into your working directory on `$SCRATCH`:
 
 ```bash
-for scenario in two_body plummer disk encounter collapse; do
-  ./build/nbody_simulate --backend openmp --threads 4 \
-    --config "experiments/configs/${scenario}.json" \
-    --output "experiments/recordings/${scenario}-openmp-run.nbody"
-done
+cd "$SCRATCH"
+git clone https://github.com/YOUR_USERNAME/N-Body-Particle-Simulation.git
+cd N-Body-Particle-Simulation
 ```
 
-Windows PowerShell equivalent (executable path uses Visual Studio's Release folder):
-
-```powershell
-$sim = ".\build\Release\nbody_simulate.exe"
-foreach ($scenario in @("two_body", "plummer", "disk", "encounter", "collapse")) {
-  & $sim --backend openmp --threads 4 `
-    --config ".\experiments\configs\$scenario.json" `
-    --output ".\experiments\recordings\$scenario-openmp-run.nbody"
-  if ($LASTEXITCODE -ne 0) { throw "recording failed: $scenario" }
-}
-```
-
-Other backends use the same initial conditions and configs:
+Inspect available compiler and CUDA modules:
 
 ```bash
-./build/nbody_simulate --backend sequential --scenario disk --particles 5000 --steps 1000
-./build/nbody_simulate --backend openmp --threads 16 --scenario disk --particles 5000 --steps 1000
-./build-cuda/nbody_simulate --backend cuda-naive --integrator euler \
-  --config experiments/configs/encounter.json --output experiments/recordings/encounter-naive.nbody
-./build-cuda/nbody_simulate --backend cuda-tiled --integrator euler \
-  --config experiments/configs/encounter.json --output experiments/recordings/encounter-tiled.nbody
-```
-
-Use `--steps`, `--record-interval`, `--fps`, and `--duration-seconds` to change the recording. A 4,096-particle 1,800-frame trajectory is about 85 MiB.
-
-## Interactive viewer and playback
-
-The viewer needs OpenGL 4.1, GLFW, and GLEW. Live mode computes using a selected CPU backend or available CUDA backend. Playback computes no physics and accepts a trajectory from any backend.
-
-```bash
-./build/nbody_viewer --backend openmp --threads 8 --scenario encounter --particles 4096
-./build/nbody_viewer --playback experiments/recordings/encounter-openmp.nbody
-```
-
-Windows executable: `build\Release\nbody_viewer.exe`. Controls: Escape quits, Space pauses, arrow keys step, `+`/`-` changes speed, `R` restarts, mouse drag orbits/pans, wheel zooms, and keys 1–5 change live scenario. TACC compute nodes are headless; play recordings on a desktop.
-
-## Benchmarks, including more than 8 threads
-
-The benchmark uses semi-implicit Euler, shared deterministic initial states, two warm-up steps, and repeated runs. It excludes initialization, allocation, recording, CSV output, and diagnostics. CSV columns include force/integration/step time, interactions per second, speedup, OpenMP efficiency, transfer time, compiler, and hardware metadata. Compare CPU/GPU timing only on the same host.
-
-Default sweep uses 1, 2, 4, and 8 OpenMP threads:
-
-```bash
-./build/nbody_benchmark --backend all --scenario plummer \
-  --particle-counts 1024,2048,4096,8192,16384 --steps 10 --repetitions 5 \
-  --output experiments/results/cpu-scaling.csv
-```
-
-Set an extended thread sweep with `--thread-counts`. Use only counts supported by the allocated node; on TACC, request a single node for this OpenMP program and stay within the cores granted by that system/queue.
-
-```bash
-./build/nbody_benchmark --backend all --scenario plummer \
-  --particle-counts 4096,8192,16384 --thread-counts 1,2,4,8,16,32,48 \
-  --steps 10 --repetitions 5 --output experiments/results/tacc-thread-scaling.csv
-```
-
-`--threads N` remains available for one OpenMP thread count. The Python helper also accepts `--thread-counts 1,2,4,8,16,32`. For example:
-
-```bash
-python3 scripts/run_benchmarks.py --executable ./build/nbody_benchmark \
-  --thread-counts 1,2,4,8,16,32 --output experiments/results/thread-scaling.csv
-```
-
-Use `--backend sequential` or `--backend openmp` for CPU-only sweeps. `--backend all` explicitly skips CUDA if unavailable; CUDA timings use CUDA events and report host/device transfers separately. A full CSV is written to `experiments/results/`.
-
-## UT Austin ECE LRC and TACC
-
-### ECE LRC
-
-Copy/clone this folder to an ECE Linux or Windows workstation and use that OS's setup above. The available machines and remote access are managed by [ECE IT](https://cloud.wikis.utexas.edu/wiki/spaces/eceit/pages/37752870/ECE+Linux+Application+Servers). On Linux, check `nproc`, `cmake --version`, compiler version, and any available `module` commands. Check `nvidia-smi` and `nvcc --version` on the specific workstation before using CUDA; do not assume every LRC machine has an NVIDIA GPU. Benchmark thread counts up to the cores available on that machine.
-
-### TACC
-
-Use the current guide for the system your allocation permits: [Stampede3](https://docs.tacc.utexas.edu/hpc/stampede3/), [Vista](https://docs.tacc.utexas.edu/hpc/vista/), or [Horizon](https://docs.tacc.utexas.edu/hpc/horizon/). Queue names, modules, GPU request flags, and CPU architectures differ; Horizon is currently access-restricted. On a login node, inspect modules/queues with `module spider cuda`, `module spider gcc`, `module spider cmake`, and `module avail`, and `sinfo`/`qlimits`. Build with the system's compatible compiler/CUDA modules and run compute only through that system's scheduler. TACC recommends Scratch for working files and outputs. See its current [software/module guide](https://docs.tacc.utexas.edu/basics/software/).
-
-Example build after entering your project copy in `$SCRATCH` and loading module versions supported on that system:
-
-```bash
-module reset
 module spider gcc
 module spider cuda
+module spider cmake
+```
+
+Load versions compatible with each other:
+
+```bash
 module load gcc
 module load cuda
-cmake -S . -B build-cuda -DCMAKE_BUILD_TYPE=Release \
-  -DNBODY_ENABLE_CUDA=ON -DNBODY_ENABLE_OPENGL=OFF
+```
+
+If CMake isn't available, load an appropriate CMake module.
+
+Verify:
+
+```bash
+nvcc --version
+```
+
+Build the headless CUDA version:
+
+```bash
+cmake -S . -B build-cuda \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DNBODY_ENABLE_CUDA=ON \
+    -DNBODY_ENABLE_OPENGL=OFF \
+    -DNBODY_BUILD_TESTS=ON
+
 cmake --build build-cuda -j 8
 ```
 
-For an OpenMP thread sweep, run inside an allocated single-node job and match `--thread-counts` to the granted cores. On a TACC GPU node, run the CUDA variant in the same allocation as the sequential/OpenMP variants for fair comparisons. Follow that machine's GPU queue/resource syntax; do not copy Slurm flags across systems. Copy `.nbody` files back under `experiments/recordings/` on your desktop for playback.
-
-Example CPU/OpenMP batch script (replace the queue and allocation placeholders using your system guide; submit with `sbatch nbody-benchmark.slurm`):
+Request an interactive A100 GPU session:
 
 ```bash
-#!/bin/bash
-#SBATCH -J nbody-scale
-#SBATCH -o nbody-scale-%j.out
-#SBATCH -p <CPU_QUEUE>
-#SBATCH -N 1
-#SBATCH -n 1
-#SBATCH -t 00:30:00
-#SBATCH -A <ALLOCATION>
-
-module reset
-module load gcc
-cd "$SCRATCH/N-Body-Particle-Simulation"
-./build/nbody_benchmark --backend openmp --scenario plummer \
-  --particle-counts 4096,8192,16384 --thread-counts 1,2,4,8,16,32,48 \
-  --steps 10 --repetitions 5 \
-  --output experiments/results/tacc-thread-scaling.csv
+idev -p gpu-a100-small -N 1 -n 1 -t 00:30:00
 ```
 
-Remove thread counts that exceed the CPU cores granted on the selected node. The program does not cap the requested count to the scheduler allocation.
+Queue access depends on your allocation. If `gpu-a100-small` is unavailable, consult the current Lonestar6 queue guide.
 
-## Tests and limits
+Inside the allocated GPU compute session:
 
-Run `ctest --test-dir build --output-on-failure` (Windows: add `-C Release`). Tests cover force and integrator behavior, deterministic presets, conservation, CPU/OpenMP agreement, invalid states, encounter approach, and trajectory round trips. CUDA runtime checks are explicitly skipped in CPU-only builds. CUDA compilation/runtime and graphical playback should be validated on each target host; they have not been tested on every OS/cluster listed above.
+```bash
+cd "$SCRATCH/N-Body-Particle-Simulation"
 
-No Barnes–Hut or OpenGL compute-shader solver is included. CUDA uses `rsqrtf()` and may differ numerically from CPU. Reused CUDA kernel organization carries required MIT license terms and provenance in its source header.
+nvidia-smi
+
+ctest --test-dir build-cuda --output-on-failure
+```
+
+Make sure CUDA is actually enabled and the GPU tests are not merely skipped.
+
+For unattended or longer experiments, use a Slurm batch job instead of an interactive session.
+
+Official Lonestar6 documentation:
+
+https://docs.tacc.utexas.edu/hpc/lonestar6/
+
+## 6. Running the Four Implementations
+
+The supported backend names are:
+
+| Implementation | Backend option |
+|---|---|
+| Sequential CPU | `sequential` |
+| Multithreaded CPU | `openmp` |
+| Naive CUDA GPU | `cuda-naive` |
+| Tiled CUDA GPU | `cuda-tiled` |
+
+### 6.1 Interactive Simulation
+
+Requires a build with `NBODY_ENABLE_OPENGL=ON` and a graphical desktop.
+
+**Sequential CPU:**
+
+```bash
+./build/nbody_viewer \
+    --backend sequential \
+    --scenario disk \
+    --particles 1000
+```
+
+**OpenMP CPU (4 threads):**
+
+```bash
+./build/nbody_viewer \
+    --backend openmp \
+    --threads 4 \
+    --scenario disk \
+    --particles 1000
+```
+
+**Naive CUDA GPU:**
+
+```bash
+./build-cuda/nbody_viewer \
+    --backend cuda-naive \
+    --scenario disk \
+    --particles 1000
+```
+
+**Tiled CUDA GPU:**
+
+```bash
+./build-cuda/nbody_viewer \
+    --backend cuda-tiled \
+    --scenario disk \
+    --particles 1000
+```
+
+The CUDA viewer commands require a CUDA-enabled **and** OpenGL-enabled build on a supported graphical machine. The headless Lonestar6 build does not produce the viewer.
+
+On WSL2, if hardware-accelerated OpenGL fails, try software rendering:
+
+```bash
+GALLIUM_DRIVER=llvmpipe ./build/nbody_viewer \
+    --backend openmp --threads 4 \
+    --scenario encounter --particles 1000
+```
+
+Software rendering can be slow and should not be used for physics performance measurements.
+
+**Interactive controls:**
+
+| Key / Input | Action |
+|---|---|
+| Space | Pause or resume |
+| Left / Right arrow | Step frames |
+| `+` / `-` | Adjust playback speed |
+| `R` | Restart |
+| Mouse drag | Orbit / pan camera |
+| Scroll wheel | Zoom |
+| `1`–`5` | Change scenario in live mode |
+| Escape | Exit |
+
+### 6.2 Run a Headless Simulation and Record It
+
+Headless mode runs physics without rendering and can save positions to a `.nbody` file.
+
+**Sequential CPU:**
+
+```bash
+./build/nbody_simulate \
+    --backend sequential \
+    --config experiments/configs/disk.json \
+    --output experiments/recordings/disk-sequential.nbody
+```
+
+**OpenMP CPU (8 threads):**
+
+```bash
+./build/nbody_simulate \
+    --backend openmp --threads 8 \
+    --config experiments/configs/disk.json \
+    --output experiments/recordings/disk-openmp.nbody
+```
+
+**Naive CUDA GPU (Lonestar6):**
+
+```bash
+./build-cuda/nbody_simulate \
+    --backend cuda-naive \
+    --integrator euler \
+    --config experiments/configs/disk.json \
+    --output experiments/recordings/disk-cuda-naive.nbody
+```
+
+**Tiled CUDA GPU (Lonestar6):**
+
+```bash
+./build-cuda/nbody_simulate \
+    --backend cuda-tiled \
+    --integrator euler \
+    --config experiments/configs/disk.json \
+    --output experiments/recordings/disk-cuda-tiled.nbody
+```
+
+CUDA requires the explicit `--integrator euler` override if the scenario configuration specifies leapfrog.
+
+The default recording contains **1,800 frames played at 30 FPS**, giving 60 seconds of playback.
+
+Recording generation is independent of playback speed. A simulation may take substantially longer than one minute to compute.
+
+Available controls include:
+
+```text
+--steps
+--record-interval
+--fps
+--duration-seconds
+```
+
+The recording writer refuses to overwrite existing files. Choose a new filename for each run.
+
+### 6.3 Benchmarking
+
+Benchmarks run without rendering or trajectory recording during timed measurements.
+
+**Sequential CPU:**
+
+```bash
+./build/nbody_benchmark \
+    --backend sequential \
+    --scenario plummer \
+    --particle-counts 1024,2048,4096,8192 \
+    --steps 10 --repetitions 5 \
+    --output experiments/results/sequential.csv
+```
+
+**OpenMP CPU (thread sweep):**
+
+```bash
+./build/nbody_benchmark \
+    --backend openmp \
+    --scenario plummer \
+    --particle-counts 1024,2048,4096,8192 \
+    --thread-counts 1,2,4,8 \
+    --steps 10 --repetitions 5 \
+    --output experiments/results/openmp.csv
+```
+
+**Naive CUDA GPU:**
+
+```bash
+./build-cuda/nbody_benchmark \
+    --backend cuda-naive \
+    --scenario plummer \
+    --particle-counts 1024,2048,4096,8192 \
+    --steps 10 --repetitions 5 \
+    --output experiments/results/cuda-naive.csv
+```
+
+**Tiled CUDA GPU:**
+
+```bash
+./build-cuda/nbody_benchmark \
+    --backend cuda-tiled \
+    --scenario plummer \
+    --particle-counts 1024,2048,4096,8192 \
+    --steps 10 --repetitions 5 \
+    --output experiments/results/cuda-tiled.csv
+```
+
+**Run every available backend in one benchmark:**
+
+```bash
+./build-cuda/nbody_benchmark \
+    --backend all \
+    --scenario plummer \
+    --particle-counts 1024,2048,4096,8192,16384 \
+    --thread-counts 1,2,4,8,16 \
+    --steps 10 --repetitions 5 \
+    --output experiments/results/all-backends.csv
+```
+
+On a CPU-only build, `--backend all` skips unavailable CUDA backends.
+
+The CSV includes physics timing, speedup, OpenMP efficiency, and relevant CPU/GPU metadata.
+
+For valid CPU/GPU performance comparisons, run all four implementations on the **same machine**.
+
+### 6.4 OpenMP Scaling on a Many-Core CPU
+
+For systems with more CPU cores, increase `--thread-counts`:
+
+```bash
+OMP_PLACES=cores OMP_PROC_BIND=spread \
+./build/nbody_benchmark \
+    --backend openmp \
+    --scenario plummer \
+    --particle-counts 4096,8192,16384 \
+    --thread-counts 1,2,4,8,16,32,64,128 \
+    --steps 10 --repetitions 5 \
+    --output experiments/results/cpu-scaling.csv
+```
+
+Use 128 threads only if the machine and your allocated resources permit it. More threads do not necessarily mean better performance.
+
+## 7. Playing Recorded Trajectories
+
+Recordings are stored as `.nbody` files:
+
+```text
+experiments/recordings/
+```
+
+List available recordings:
+
+```bash
+ls -lh experiments/recordings/
+```
+
+Play a recording locally:
+
+```bash
+./build/nbody_viewer \
+    --playback experiments/recordings/disk-openmp.nbody
+```
+
+On WSL2 with software rendering:
+
+```bash
+GALLIUM_DRIVER=llvmpipe ./build/nbody_viewer \
+    --playback experiments/recordings/encounter-openmp.nbody
+```
+
+Substitute an actual filename if it differs.
+
+**All four backends produce recordings readable by the same viewer.** CUDA-generated trajectories can be copied from TACC to a local machine and played without CUDA.
+
+For example, from the local Linux terminal:
+
+```bash
+scp YOUR_TACC_USERNAME@ls6.tacc.utexas.edu:\
+/FULL/REMOTE/PATH/disk-cuda-tiled.nbody \
+    experiments/recordings/
+```
+
+Use the actual remote file path.
+
+### Simulation speed versus playback speed
+
+These are different concepts:
+
+- **Compute speed:** how many N-body physics timesteps are calculated per second.
+- **Physical timestep:** how much simulated time passes during each physics update.
+- **Playback speed:** how quickly stored trajectory frames are displayed.
+
+For a fixed experiment, a faster backend should reduce computation time without changing the intended physical time represented by the recording.
+
+A 1,800-frame recording played at 30 FPS lasts 60 seconds regardless of how long its generation took.
+
+## 8. Tests
+
+Run numerical and correctness tests after building.
+
+**Linux CPU build:**
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+**Windows Release build:**
+
+```powershell
+ctest --test-dir build -C Release --output-on-failure
+```
+
+**CUDA build on an allocated GPU node:**
+
+```bash
+ctest --test-dir build-cuda --output-on-failure
+```
+
+Tests cover gravitational-force calculations, integrator behavior, deterministic initialization, conservation diagnostics, CPU/OpenMP agreement, approaching galaxy encounters, and trajectory round trips.
+
+GPU correctness tests require an available NVIDIA GPU. Skipped tests are not equivalent to successful GPU verification.
+
+## 9. Notes and Limitations
+
+- All four performance backends use direct \(O(N^2)\) gravitational interactions.
+- Barnes–Hut and OpenGL compute-shader solvers are not part of this project.
+- The CUDA implementations currently support Euler, not leapfrog.
+- FP32 CUDA results may differ slightly from CPU results because of floating-point rounding and GPU math instructions.
+- Interactive viewer FPS is not a valid substitute for headless physics benchmarks.
+- Large recordings and benchmark results are not committed to Git.
+- CUDA compilation and performance must be verified on the target NVIDIA system.
+- Source code adapted from reference implementations retains appropriate attribution and license notices.
+
+## 10. References
+
+- [TACC Lonestar6 User Guide](https://docs.tacc.utexas.edu/hpc/lonestar6/)
+- [NVIDIA CUDA Documentation](https://docs.nvidia.com/cuda/)
+- [OpenMP Documentation](https://www.openmp.org/specifications/)
