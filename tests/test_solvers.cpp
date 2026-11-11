@@ -1,4 +1,6 @@
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <limits>
 #include <stdexcept>
@@ -7,6 +9,7 @@
 #include "nbody/scientific/Solver.h"
 #include "nbody/InitialConditions.h"
 #include "nbody/Simulation.h"
+#include "nbody/Trajectory.h"
 
 namespace {
 namespace scientific = nbody::scientific;
@@ -29,8 +32,73 @@ int main() {
         const auto binaryConfig = loadExperimentConfig(
             std::filesystem::path(NBODY_SOURCE_DIR) / "experiments/configs/two_body.json");
         require(binaryConfig.scenario == "two_body" && binaryConfig.particleCount == 2 &&
-                    binaryConfig.recommendedSteps == 12566,
+                    binaryConfig.physicsSteps() == 15000 &&
+                    binaryConfig.gravity == 1.0f && binaryConfig.softening == 0.05f &&
+                    binaryConfig.timestep == 0.001f && binaryConfig.recordingFrameCount() == 1800,
                 "experiment config load");
+        const auto binary001 = scientific::createInitialConditions("two-body", 2, 42, 1.0, .01);
+        const auto binary005 = scientific::createInitialConditions("two-body", 2, 42, 1.0, .05);
+        require(binary005[1].velocity.y < binary001[1].velocity.y &&
+                    std::abs(binary005[1].velocity.y /
+                                 std::sqrt(2.0 / std::pow(4.0 + .05 * .05, 1.5)) - 1.0) < 1e-12,
+                "two-body circular speed follows the requested softened force law");
+        const std::filesystem::path configRoot =
+            std::filesystem::path(NBODY_SOURCE_DIR) / "experiments/configs";
+        const std::size_t expectedSteps[] = {15000, 20000, 30000, 55000, 20000};
+        const char* scenarios[] = {"two_body", "plummer", "disk", "encounter", "collapse"};
+        for (std::size_t i = 0; i < 5; ++i) {
+            const auto c = loadExperimentConfig(configRoot / (std::string(scenarios[i]) + ".json"));
+            require(c.physicsSteps() == expectedSteps[i] && c.recordingFrameCount() == 1800,
+                    "scenario derived steps and recording frame count");
+            require(c.gravity == 1.0f && c.softening == 0.05f && c.timestep == 0.001f && c.seed == 42,
+                    "shared scenario physics parameters");
+            std::size_t previous = 0;
+            for (std::size_t frame = 0; frame < 1800; ++frame) {
+                const auto step = recordingStep(frame, 1800, expectedSteps[i]);
+                require((frame == 0 && step == 0) || (frame > 0 && step > previous),
+                        "strictly increasing deterministic recording schedule");
+                previous = step;
+            }
+            require(previous == expectedSteps[i], "recording schedule includes final physics step");
+        }
+        require(derivePhysicsSteps(1.001, 0.001) == 1001,
+                "nonintegral duration/timestep rounds upward to cover requested duration");
+        const auto invalidConfig = std::filesystem::temp_directory_path() / "nbody-invalid-config.json";
+        {
+            std::ofstream invalid(invalidConfig);
+            invalid << "{\"scenario\":\"plummer\",\"particle_count\":10}";
+        }
+        bool invalidRejected = false;
+        try { (void)loadExperimentConfig(invalidConfig); }
+        catch (const std::invalid_argument&) { invalidRejected = true; }
+        std::filesystem::remove(invalidConfig);
+        require(invalidRejected, "missing required experiment config fields are rejected");
+        {
+            std::ifstream source(configRoot / "plummer.json");
+            std::string text((std::istreambuf_iterator<char>(source)), std::istreambuf_iterator<char>());
+            const auto integrator = text.find("leapfrog");
+            text.replace(integrator, std::string("leapfrog").size(), "unsupported");
+            std::ofstream invalid(invalidConfig);
+            invalid << text;
+        }
+        invalidRejected = false;
+        try { (void)loadExperimentConfig(invalidConfig); }
+        catch (const std::invalid_argument&) { invalidRejected = true; }
+        std::filesystem::remove(invalidConfig);
+        require(invalidRejected, "unsupported experiment integrators are rejected");
+        std::size_t legacyRecordings = 0;
+        for (const auto& entry : std::filesystem::directory_iterator(
+                 std::filesystem::path(NBODY_SOURCE_DIR) / "experiments/recordings")) {
+            if (entry.path().extension() != ".nbody") continue;
+            TrajectoryReader legacy(entry.path().string());
+            require(legacy.metadata().version <= 3 && legacy.metadata().frameCount == 1800 &&
+                        !legacy.readFrame(0).empty() &&
+                        legacy.readFrame(legacy.metadata().frameCount - 1).size() ==
+                            legacy.metadata().particleCount,
+                    "legacy recording remains readable");
+            ++legacyRecordings;
+        }
+        require(legacyRecordings == 10, "all preserved legacy recordings are checked");
         SimulationConfig config;
         config.timestep = 0.0005f;
         config.gravity = 1.0f;
@@ -143,7 +211,11 @@ int main() {
             return result;
         };
         const auto before = distance(center(encounter, 0, 50), center(encounter, 50, 100));
-        nbody::Simulation encounterSimulation(encounter, config, nbody::makeSequentialSolver());
+        auto encounterConfig = config;
+        encounterConfig.timestep = 0.001f;
+        encounterConfig.softening = 0.05f;
+        nbody::Simulation encounterSimulation(encounter, encounterConfig,
+                                              nbody::makeSequentialSolver());
         encounterSimulation.step();
         const auto after = distance(center(encounterSimulation.particles(), 0, 50),
                                     center(encounterSimulation.particles(), 50, 100));

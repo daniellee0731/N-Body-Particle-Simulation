@@ -75,6 +75,7 @@ std::string readString(std::istream& s, std::size_t n) {
 constexpr std::uint64_t v1HeaderSize = 168;
 constexpr std::uint64_t v2HeaderSize = 176;
 constexpr std::uint64_t v3HeaderSize = 184;
+constexpr std::uint64_t v4HeaderSize = 192;
 }  // namespace
 TrajectoryWriter::TrajectoryWriter(const std::string& path, const TrajectoryMetadata& m)
     : metadata_(m), outputPath_(path), temporaryPath_(path + ".partial") {
@@ -91,7 +92,7 @@ TrajectoryWriter::TrajectoryWriter(const std::string& path, const TrajectoryMeta
     if (!file_)
         throw std::runtime_error("cannot create trajectory: " + path);
     file_.write("NBODYTRJ", 8);
-    writeLE<std::uint32_t>(file_, 3);
+    writeLE<std::uint32_t>(file_, 4);
     writeLE<std::uint32_t>(file_, 0x01020304);
     writeLE<std::uint64_t>(file_, m.particleCount);
     writeLE<std::uint64_t>(file_, 0);
@@ -102,17 +103,24 @@ TrajectoryWriter::TrajectoryWriter(const std::string& path, const TrajectoryMeta
     writeF64(file_, m.softening);
     writeString(file_, m.preset, 64);
     writeString(file_, m.backend, 16);
-    writeString(file_, m.integrator, 16);
+    writeString(file_, m.integrator, 24);
     writeF64(file_, m.playbackFps);
     writeString(file_, m.precision, 8);
     if (!file_)
         throw std::runtime_error("failed writing trajectory header");
 }
 void TrajectoryWriter::append(const std::vector<nbody::scientific::Particle>& p) {
+    append(p, metadata_.frameCount * metadata_.interval);
+}
+void TrajectoryWriter::append(const std::vector<nbody::scientific::Particle>& p,
+                              std::uint64_t stepIndex) {
     if (!file_.is_open() || committed_)
         throw std::logic_error("cannot append to a finalized trajectory");
     if (p.size() != metadata_.particleCount)
         throw std::invalid_argument("trajectory particle count changed");
+    if (metadata_.frameCount && stepIndex <= metadata_.lastStepIndex)
+        throw std::invalid_argument("trajectory step indices must be strictly increasing");
+    writeLE<std::uint64_t>(file_, stepIndex);
     for (const auto& b : p) {
         const float x = static_cast<float>(b.position.x), y = static_cast<float>(b.position.y),
                     z = static_cast<float>(b.position.z);
@@ -126,6 +134,7 @@ void TrajectoryWriter::append(const std::vector<nbody::scientific::Particle>& p)
     if (!file_)
         throw std::runtime_error("failed writing trajectory frame");
     ++metadata_.frameCount;
+    metadata_.lastStepIndex = stepIndex;
 }
 void TrajectoryWriter::finish() {
     if (committed_)
@@ -171,9 +180,11 @@ TrajectoryReader::TrajectoryReader(const std::string& path) {
     if (!file_ || std::memcmp(magic.data(), "NBODYTRJ", 8) != 0)
         throw std::runtime_error("invalid trajectory identifier");
     const auto version = readLE<std::uint32_t>(file_);
-    if (version != 1 && version != 2 && version != 3)
+    if (version != 1 && version != 2 && version != 3 && version != 4)
         throw std::runtime_error("unsupported trajectory version");
-    headerSize_ = version == 1 ? v1HeaderSize : version == 2 ? v2HeaderSize : v3HeaderSize;
+    metadata_.version = version;
+    headerSize_ = version == 1 ? v1HeaderSize : version == 2 ? v2HeaderSize :
+                  version == 3 ? v3HeaderSize : v4HeaderSize;
     if (readLE<std::uint32_t>(file_) != 0x01020304)
         throw std::runtime_error("invalid trajectory byte-order marker");
     metadata_.particleCount = readLE<std::uint64_t>(file_);
@@ -185,7 +196,7 @@ TrajectoryReader::TrajectoryReader(const std::string& path) {
     metadata_.softening = readF64(file_);
     metadata_.preset = readString(file_, 64);
     metadata_.backend = readString(file_, 16);
-    metadata_.integrator = readString(file_, 16);
+    metadata_.integrator = readString(file_, version >= 4 ? 24 : 16);
     if (version >= 2)
         metadata_.playbackFps = readF64(file_);
     if (version >= 3)
@@ -201,19 +212,40 @@ TrajectoryReader::TrajectoryReader(const std::string& path) {
     if (metadata_.particleCount >
         std::numeric_limits<std::uint64_t>::max() / 12 / metadata_.frameCount)
         throw std::runtime_error("trajectory size overflow");
-    const auto payload = metadata_.particleCount * metadata_.frameCount * 12;
+    const auto frameBytes = metadata_.particleCount * 12 + (version >= 4 ? 8 : 0);
+    if (frameBytes > std::numeric_limits<std::uint64_t>::max() / metadata_.frameCount)
+        throw std::runtime_error("trajectory size overflow");
+    const auto payload = frameBytes * metadata_.frameCount;
     if (payload > std::numeric_limits<std::uint64_t>::max() - headerSize_)
         throw std::runtime_error("trajectory size overflow");
     file_.seekg(0, std::ios::end);
     auto size = static_cast<std::uint64_t>(file_.tellg());
     if (size != headerSize_ + payload)
         throw std::runtime_error("trajectory file size does not match header");
+    stepIndices_.reserve(static_cast<std::size_t>(metadata_.frameCount));
+    for (std::uint64_t frame = 0; frame < metadata_.frameCount; ++frame) {
+        if (version >= 4) {
+            file_.seekg(static_cast<std::streamoff>(headerSize_ + frame * frameBytes));
+            const auto step = readLE<std::uint64_t>(file_);
+            if (frame && step <= stepIndices_.back())
+                throw std::runtime_error("trajectory step indices are not strictly increasing");
+            stepIndices_.push_back(step);
+        } else {
+            stepIndices_.push_back(frame * metadata_.interval);
+        }
+    }
+}
+std::uint64_t TrajectoryReader::stepIndex(std::uint64_t frame) const {
+    if (frame >= stepIndices_.size()) throw std::out_of_range("trajectory frame out of range");
+    return stepIndices_[static_cast<std::size_t>(frame)];
 }
 std::vector<nbody::scientific::Vec3> TrajectoryReader::readFrame(std::uint64_t frame) {
     if (frame >= metadata_.frameCount)
         throw std::out_of_range("trajectory frame out of range");
     file_.clear();
-    file_.seekg(static_cast<std::streamoff>(headerSize_ + frame * metadata_.particleCount * 12));
+    const auto frameBytes = metadata_.particleCount * 12 + (metadata_.version >= 4 ? 8 : 0);
+    file_.seekg(static_cast<std::streamoff>(headerSize_ + frame * frameBytes +
+                                            (metadata_.version >= 4 ? 8 : 0)));
     std::vector<nbody::scientific::Vec3> p(static_cast<std::size_t>(metadata_.particleCount));
     for (auto& v : p) {
         v.x = readFloat(file_);

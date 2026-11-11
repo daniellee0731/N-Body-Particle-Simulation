@@ -83,7 +83,8 @@ int main(int argc, char** argv) {
                                      static_cast<float>(frame[i].z)};
             scenario = trajectory->metadata().preset;
         } else {
-            state = nbody::createInitialState(scenario, particleCount, config.seed, config.gravity);
+            state = nbody::createInitialState(scenario, particleCount, config.seed, config.gravity,
+                                              config.softening);
             simulation = std::make_unique<nbody::Simulation>(
                 state, config, makeSolver(backend, threads, blockSize));
         }
@@ -126,7 +127,7 @@ int main(int argc, char** argv) {
                       << positions.size() << " particles | " << metadata.preset
                       << " | frame " << cursor->frame() + 1 << '/' << metadata.frameCount
                       << " | simulated time "
-                      << cursor->frame() * metadata.interval * metadata.timestep << " | speed "
+                      << trajectory->stepIndex(cursor->frame()) * metadata.timestep << " | speed "
                       << renderer.playbackSpeed() << 'x';
                 renderer.setTitleInfo(title.str());
             } else {
@@ -140,7 +141,8 @@ int main(int argc, char** argv) {
                     scenario = scenarios[selected - 1];
                     const auto count = scenario == "two-body" ? 2 : configuredCount;
                     originalInitial =
-                        nbody::createInitialState(scenario, count, config.seed, config.gravity);
+                        nbody::createInitialState(scenario, count, config.seed, config.gravity,
+                                                  config.softening);
                     simulation = std::make_unique<nbody::Simulation>(
                         originalInitial, config, makeSolver(backend, threads, blockSize));
                     accumulator = 0.0;

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "nbody/scientific/InitialConditions.h"
+#include "nbody/InitialConditions.h"
 #include "nbody/PlaybackCursor.h"
 #include "nbody/scientific/SequentialSolver.h"
 #include "nbody/scientific/Simulation.h"
@@ -44,22 +45,22 @@ Vec3 angular(const std::vector<Particle>& p) {
 int main() {
     try {
         auto solver = makeSequentialSolver();
-        const double G = 1, e = .01;
+        const double G = 1, e = .05;
         std::vector<Particle> fixed = {{{0, 0, 0}, {}, 2}, {{1, 0, 0}, {}, 3}};
         auto a = solver->accelerations(fixed, G, e);
         double ref = G * 3 / std::pow(1 + e * e, 1.5);
         check(std::abs(a[0].x - ref) < 1e-12 &&
                   std::abs(a[1].x + G * 2 / std::pow(1 + e * e, 1.5)) < 1e-12,
               "softened direct-force reference");
-        auto binary = createBinary(2, 3, 2, G);
+        auto binary = createBinary(2, 3, 2, G, e);
         check(std::abs(norm(binary[0].position - binary[1].position) - 2) < 1e-12,
               "binary separation");
         check(std::abs(binary[0].mass * binary[0].velocity.y +
                        binary[1].mass * binary[1].velocity.y) < 1e-12,
               "binary center-of-mass velocity");
-        double period = 2 * 3.141592653589793 / std::sqrt(G * 5 / 8);
-        check(std::abs(period - 2 * 3.141592653589793 / std::sqrt(G * 5 / 8)) < 1e-12,
-              "binary period model");
+        const double expectedOmega = std::sqrt(G * 5 / std::pow(4 + e * e, 1.5));
+        check(std::abs(binary[1].velocity.y - expectedOmega * .8) < 1e-12,
+              "softened binary circular velocity");
         auto q = binary;
         double E0 = energy(q, G, e);
         Vec3 L0 = angular(q);
@@ -127,6 +128,24 @@ int main() {
         for (const auto& particle : contractingCloud)
             check(std::isfinite(particle.position.x) && std::isfinite(particle.velocity.y),
                   "finite cold-collapse evolution");
+        auto collapseInitial = createInitialConditions("collapse", 128, 88, G);
+        const double collapseEnergy0 = energy(collapseInitial, G, .05);
+        auto collapseDt1 = collapseInitial, collapseDtHalf = collapseInitial;
+        for (int step = 0; step < 100; ++step)
+            solver->step(collapseDt1, .001, G, .05, Integrator::Leapfrog);
+        for (int step = 0; step < 200; ++step)
+            solver->step(collapseDtHalf, .0005, G, .05, Integrator::Leapfrog);
+        const double collapseError1 = std::abs((energy(collapseDt1, G, .05) - collapseEnergy0) /
+                                               collapseEnergy0);
+        const double collapseErrorHalf = std::abs((energy(collapseDtHalf, G, .05) - collapseEnergy0) /
+                                                  collapseEnergy0);
+        for (const auto& particle : collapseDt1)
+            check(std::isfinite(particle.position.x) && std::isfinite(particle.velocity.y),
+                  "collapse dt=0.001 finite over short convergence interval");
+        check(collapseError1 < .25 && collapseErrorHalf <= collapseError1 + 1e-8,
+              "collapse dt=0.001 energy stability and timestep convergence");
+        std::cout << "Cold-collapse short-run relative energy drift: dt=0.001 " << collapseError1
+                  << ", dt=0.0005 " << collapseErrorHalf << '\n';
         auto stableDisk = createInitialConditions("disk", 128, 88, G);
         const double initialDiskRadius = halfMassRadius(stableDisk);
         for (int step = 0; step < 200; ++step)
@@ -275,11 +294,14 @@ int main() {
         {
             TrajectoryWriter writer(trajectory, metadata);
             for (int frame = 0; frame < 1800; ++frame)
-                writer.append(reference);
+                writer.append(reference, nbody::recordingStep(frame, 1800, 30000));
         }
         {
             TrajectoryReader reader(trajectory);
             check(reader.metadata().frameCount == 1800, "trajectory frame count");
+            check(reader.metadata().version == 4 && reader.stepIndex(0) == 0 &&
+                      reader.stepIndex(1799) == 30000 && reader.stepIndex(899) < reader.stepIndex(900),
+                  "version 4 trajectory has monotonic actual physics step indices");
             check(reader.metadata().playbackFps == 30 &&
                       reader.metadata().frameCount / reader.metadata().playbackFps == 60,
                   "60 second playback duration");

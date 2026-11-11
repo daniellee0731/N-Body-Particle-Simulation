@@ -1,21 +1,23 @@
 # Benchmark results
 
-`cpu-scaling-updated.csv` contains the refreshed CPU sweep run from this project folder with GCC 13.3.0 on the available Linux host (8 logical threads). It used the Plummer initialization, counts 1,024–16,384, 3 measured steps per repetition, and 3 repetitions. The benchmark performs two warm-up steps. CUDA was not available and was explicitly skipped. Each speedup is sequential median step time divided by the matching OpenMP median step time.
+Generated CSV outputs in this directory are disposable, host-specific benchmark artifacts and are ignored by Git. `local-final.csv` is regenerated after configuration changes using the common benchmark setup:
 
-| Particles | OpenMP 1 thread | 2 threads | 4 threads | 8 threads |
-|---:|---:|---:|---:|---:|
-| 1,024 | 0.91× | 1.72× | 1.71× | 3.22× |
-| 2,048 | 1.03× | 1.91× | 1.94× | 3.32× |
-| 4,096 | 0.94× | 1.53× | 1.98× | 3.06× |
-| 8,192 | 0.95× | 1.54× | 2.35× | 3.11× |
-| 16,384 | 0.90× | 1.41× | 2.33× | 2.58× |
+- float32 and semi-implicit Euler
+- `gravity=1.0`, `softening=0.05`, `timestep=0.001`, `seed=42`
+- two warmup steps, 30 measured steps, five repetitions
+- default OpenMP thread counts 1, 2, 4, and 8
 
-Reproduce with:
+The official benchmark is independent of the scenario integrator in the JSON files. All backends receive the same deterministic initial conditions. For the local final CPU/OpenMP sweep, use:
 
 ```bash
-./build/nbody_benchmark --backend all --scenario plummer \
-  --particle-counts 1024,2048,4096,8192,16384 --steps 3 --repetitions 3 \
-  --output experiments/results/cpu-scaling.csv
+./build/nbody_benchmark \
+  --backend all \
+  --scenario plummer \
+  --particle-counts 1024,2048,4096,8192 \
+  --thread-counts 1,2,4,8 \
+  --steps 30 \
+  --repetitions 5 \
+  --output experiments/results/local-final.csv
 ```
 
-These timings are specific to this host and run and should not be presented as a CPU/GPU speedup or as a guarantee of linear thread scaling. Run CPU and GPU variants on the same allocated machine for a hardware comparison. CSV files are ignored by Git; this README and table are the small, tracked summary.
+The expected local result has 100 measurement records: four particle counts, sequential CPU plus four OpenMP thread settings, and five repetitions. When no CUDA device is available, CUDA rows are explicitly skipped. Keep ECELRC results in a separately named CSV and pass thread counts supported by the allocated machine and usage policy.

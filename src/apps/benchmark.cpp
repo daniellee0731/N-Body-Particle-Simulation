@@ -37,10 +37,15 @@ int main(int argc, char** argv) {
         std::string scenario = "plummer", backendFilter = "all", outputPath;
         std::vector<std::size_t> counts{1024, 2048, 4096, 8192, 16384};
         bool countsSpecified = false;
-        std::size_t steps = 10;
+        std::size_t steps = 30;
         int repetitions = 5, requestedThreads = 0, blockSize = 256;
         std::vector<int> requestedThreadCounts;
         nbody::SimulationConfig config;
+        config.timestep = 0.001f;
+        config.softening = 0.05f;
+        config.gravity = 1.0f;
+        config.integrator = nbody::Integrator::SemiImplicitEuler;
+        config.seed = 42;
         for (int i = 1; i < argc; ++i) {
             const std::string arg = argv[i];
             auto value = [&]() {
@@ -51,20 +56,9 @@ int main(int argc, char** argv) {
                 std::cout << "nbody_benchmark [--backend all|sequential|openmp|cuda-naive|cuda-tiled] "
                              "[--scenario NAME] [--particle-counts 1024,2048,...] [--steps N] "
                              "[--repetitions N] [--threads N | --thread-counts 1,2,4,...] "
-                             "[--block-size N] [--output CSV] "
-                             "[--config FILE] [--timestep DT] [--softening E] [--gravity G] [--seed N]\n";
+                             "[--block-size N] [--output CSV]\n";
                 return 0;
             } else if (arg == "--backend") backendFilter = value();
-            else if (arg == "--config") {
-                const auto experiment = nbody::loadExperimentConfig(value());
-                scenario = experiment.scenario;
-                counts = {experiment.particleCount};
-                countsSpecified = true;
-                config.seed = experiment.seed;
-                config.gravity = experiment.gravity;
-                config.softening = experiment.softening;
-                config.timestep = experiment.timestep;
-            }
             else if (arg == "--scenario") scenario = value();
             else if (arg == "--particle-counts") {
                 counts.clear();
@@ -92,10 +86,6 @@ int main(int argc, char** argv) {
             }
             else if (arg == "--block-size") blockSize = std::stoi(value());
             else if (arg == "--output") outputPath = value();
-            else if (arg == "--timestep") config.timestep = std::stof(value());
-            else if (arg == "--softening") config.softening = std::stof(value());
-            else if (arg == "--gravity") config.gravity = std::stof(value());
-            else if (arg == "--seed") config.seed = std::stoull(value());
             else throw std::invalid_argument("unknown argument: " + arg);
         }
         if (!steps || repetitions < 1 || requestedThreads < 0 || blockSize < 1 || counts.empty() ||
@@ -130,7 +120,8 @@ int main(int argc, char** argv) {
         csv << std::setprecision(10);
 
         for (const std::size_t count : counts) {
-            const auto initial = nbody::createInitialState(scenario, count, config.seed, config.gravity);
+            const auto initial = nbody::createInitialState(scenario, count, config.seed, config.gravity,
+                                                           config.softening);
             std::vector<Variant> variants;
             variants.push_back({nbody::Backend::Sequential, 1, 0});
             if (backendFilter == "all" || backendFilter == "openmp") {
@@ -195,7 +186,7 @@ int main(int argc, char** argv) {
                             : 0.0;
                     csv << nbody::backendName(variant.backend) << ',' << count << ','
                         << variant.threads << ',' << variant.blockSize
-                        << ",single,semi-implicit-euler," << config.timestep << ','
+                        << ",float32,semi-implicit-euler," << config.timestep << ','
                         << config.softening << ',' << config.gravity << ',' << config.seed << ','
                         << steps << ',' << repetition + 1 << ',' << forceSamples[repetition] << ','
                         << integrationSamples[repetition] << ',' << wallSamples[repetition] << ','

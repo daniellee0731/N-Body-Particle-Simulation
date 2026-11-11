@@ -97,25 +97,29 @@ std::vector<Particle> disk(std::size_t particleCount, std::mt19937_64& random, d
     return particles;
 }
 }  // namespace
-std::vector<Particle> createBinary(double m1, double m2, double separation, double G) {
-    if (m1 <= 0 || m2 <= 0 || separation <= 0 || G < 0)
+std::vector<Particle> createBinary(double m1, double m2, double separation, double G,
+                                   double softening) {
+    if (m1 <= 0 || m2 <= 0 || separation <= 0 || G < 0 || !(softening > 0) ||
+        !std::isfinite(softening))
         throw std::invalid_argument(
-            "binary masses and separation must be positive and gravity nonnegative");
-    double total = m1 + m2, omega = std::sqrt(G * total / (separation * separation * separation));
+            "binary masses, separation, and softening must be positive and gravity nonnegative");
+    const double softenedRadiusSquared = separation * separation + softening * softening;
+    double total = m1 + m2;
+    double omega = std::sqrt(G * total / std::pow(softenedRadiusSquared, 1.5));
     return {{{-separation * m2 / total, 0, 0}, {0, -omega * separation * m2 / total, 0}, m1},
             {{separation * m1 / total, 0, 0}, {0, omega * separation * m1 / total, 0}, m2}};
 }
 std::vector<Particle> createInitialConditions(const std::string& preset, std::size_t n,
-                                              std::uint64_t seed, double G) {
+                                              std::uint64_t seed, double G, double softening) {
     if (n < 1)
         throw std::invalid_argument("particle count must be positive");
-    if (!(G >= 0) || !std::isfinite(G))
-        throw std::invalid_argument("gravity must be finite and nonnegative");
+    if (!(G >= 0) || !std::isfinite(G) || !(softening > 0) || !std::isfinite(softening))
+        throw std::invalid_argument("gravity must be nonnegative and softening positive");
     std::mt19937_64 r(seed);
     if (preset == "binary" || preset == "two-body") {
         if (n != 2)
             throw std::invalid_argument("binary preset requires --particles 2");
-        return createBinary(1, 1, 2, G);
+        return createBinary(1, 1, 2, G, softening);
     }
     if (preset == "plummer")
         return plummer(n, r, G, 1.0, false);

@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <chrono>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -35,17 +36,21 @@ void usage() {
     std::cout << "nbody_simulate --backend sequential|openmp|cuda-naive|cuda-tiled "
                  "--scenario two_body|plummer|disk|encounter|collapse [options]\n"
                  "Options: --config FILE --particles N --threads N --block-size N --steps N --timestep DT "
-                 "--softening E --gravity G --seed N --integrator euler|leapfrog "
-                 "--output FILE --record-interval N --fps N --duration-seconds S\n";
+                 "--softening E --gravity G --seed N --integrator semi-implicit-euler|leapfrog "
+                 "--output FILE\n";
 }
 }  // namespace
 
 int main(int argc, char** argv) {
     try {
         std::string backendText = "sequential", scenario = "encounter", output;
-        std::size_t count = 1000, steps = 0, recordInterval = 1;
+        std::size_t count = 0, steps = 0;
         int threads = 0, blockSize = 256;
-        double fps = 30.0, duration = 60.0;
+        bool scenarioSet = false, timestepSet = false, gravitySet = false, softeningSet = false;
+        bool seedSet = false, integratorSet = false;
+        float requestedTimestep = 0, requestedGravity = 0, requestedSoftening = 0;
+        std::uint64_t requestedSeed = 0;
+        nbody::Integrator requestedIntegrator = nbody::Integrator::Leapfrog;
         nbody::SimulationConfig config;
         nbody::ExperimentConfig experiment;
         bool configLoaded = false;
@@ -70,57 +75,52 @@ int main(int argc, char** argv) {
                 config.integrator = experiment.integrator == "leapfrog"
                                         ? nbody::Integrator::Leapfrog
                                         : nbody::Integrator::SemiImplicitEuler;
-                recordInterval = experiment.recordingInterval;
-                fps = experiment.playbackFps;
-                duration = experiment.playbackDurationSeconds;
             }
-            else if (arg == "--scenario" || arg == "--initialization" || arg == "-i") scenario = value();
+            else if (arg == "--scenario" || arg == "--initialization" || arg == "-i") { scenario = value(); scenarioSet = true; }
             else if (arg == "--particles" || arg == "-n") { count = std::stoull(value()); countSet = true; }
             else if (arg == "--threads") threads = std::stoi(value());
             else if (arg == "--block-size") blockSize = std::stoi(value());
             else if (arg == "--steps") { steps = std::stoull(value()); stepsSet = true; }
-            else if (arg == "--timestep" || arg == "-t") config.timestep = std::stof(value());
-            else if (arg == "--softening" || arg == "-s") config.softening = std::stof(value());
-            else if (arg == "--gravity") config.gravity = std::stof(value());
-            else if (arg == "--seed") config.seed = std::stoull(value());
-            else if (arg == "--record-interval") recordInterval = std::stoull(value());
-            else if (arg == "--fps") fps = std::stod(value());
-            else if (arg == "--duration-seconds") duration = std::stod(value());
+            else if (arg == "--timestep" || arg == "-t") { requestedTimestep = std::stof(value()); timestepSet = true; }
+            else if (arg == "--softening" || arg == "-s") { requestedSoftening = std::stof(value()); softeningSet = true; }
+            else if (arg == "--gravity") { requestedGravity = std::stof(value()); gravitySet = true; }
+            else if (arg == "--seed") { requestedSeed = std::stoull(value()); seedSet = true; }
             else if (arg == "--output") output = value();
             else if (arg == "--integrator") {
                 const auto selected = value();
-                if (selected == "euler" || selected == "semi-implicit-euler")
-                    config.integrator = nbody::Integrator::SemiImplicitEuler;
-                else if (selected == "leapfrog") config.integrator = nbody::Integrator::Leapfrog;
-                else throw std::invalid_argument("integrator must be euler or leapfrog");
+                if (selected == "semi-implicit-euler") requestedIntegrator = nbody::Integrator::SemiImplicitEuler;
+                else if (selected == "leapfrog") requestedIntegrator = nbody::Integrator::Leapfrog;
+                else throw std::invalid_argument("integrator must be semi-implicit-euler or leapfrog");
+                integratorSet = true;
             } else throw std::invalid_argument("unknown argument: " + arg);
         }
         const auto backend = nbody::parseBackend(backendText);
-        scenario = nbody::scenarioName(scenario);
-        if (scenario == "two-body" && !countSet) count = 2;
-        if (!count || threads < 0 || !recordInterval || !(fps > 0.0) || !(duration > 0.0) ||
-            !std::isfinite(fps) || !std::isfinite(duration))
-            throw std::invalid_argument("particle count, recording interval, FPS, and duration must be positive");
-        if (!stepsSet) {
-            if (!output.empty()) {
-                const long double requestedFrames =
-                    std::round(static_cast<long double>(duration) * fps);
-                if (!std::isfinite(requestedFrames) || requestedFrames < 2.0L ||
-                    requestedFrames > std::numeric_limits<std::size_t>::max()) {
-                    throw std::invalid_argument("requested recording frame count is invalid");
-                }
-                const auto frames = static_cast<std::size_t>(requestedFrames);
-                if (frames - 1 > std::numeric_limits<std::size_t>::max() / recordInterval) {
-                    throw std::invalid_argument("requested recording workload is invalid");
-                }
-                steps = (frames - 1) * recordInterval;
-            } else steps = configLoaded ? experiment.recommendedSteps : 1000;
-        }
+        if (!configLoaded) {
+            std::string configScenario = scenario;
+            if (configScenario == "two-body") configScenario = "two_body";
+            experiment = nbody::loadExperimentConfig("experiments/configs/" + configScenario + ".json");
+        } else if (scenarioSet) experiment.scenario = scenario;
+        scenario = nbody::scenarioName(experiment.scenario);
+        if (!countSet) count = experiment.particleCount;
+        config.seed = experiment.seed;
+        config.gravity = experiment.gravity;
+        config.softening = experiment.softening;
+        config.timestep = experiment.timestep;
+        config.integrator = experiment.integrator == "leapfrog" ? nbody::Integrator::Leapfrog
+                                                                  : nbody::Integrator::SemiImplicitEuler;
+        if (seedSet) config.seed = requestedSeed;
+        if (gravitySet) config.gravity = requestedGravity;
+        if (softeningSet) config.softening = requestedSoftening;
+        if (timestepSet) config.timestep = requestedTimestep;
+        if (integratorSet) config.integrator = requestedIntegrator;
+        if (!count || threads < 0)
+            throw std::invalid_argument("particle count must be positive and thread count nonnegative");
+        if (!stepsSet) steps = nbody::derivePhysicsSteps(experiment.simulationDuration, config.timestep);
         if (!steps || steps == std::numeric_limits<std::size_t>::max()) {
             throw std::invalid_argument("step count must be positive and representable");
         }
 
-        auto state = nbody::createInitialState(scenario, count, config.seed, config.gravity);
+        auto state = nbody::createInitialState(scenario, count, config.seed, config.gravity, config.softening);
         nbody::Simulation simulation(std::move(state), config,
                                      makeSolver(backend, threads, blockSize));
         std::unique_ptr<nbody::TrajectoryWriter> writer;
@@ -131,24 +131,46 @@ int main(int argc, char** argv) {
             metadata.particleCount = simulation.particles().size();
             metadata.seed = config.seed;
             metadata.timestep = config.timestep;
-            metadata.interval = recordInterval;
-            metadata.playbackFps = fps;
+            metadata.interval = 1;
+            metadata.playbackFps = experiment.playbackFps;
             metadata.gravity = config.gravity;
             metadata.softening = config.softening;
             metadata.preset = scenario;
             metadata.backend = backendText;
-            metadata.integrator = config.integrator == nbody::Integrator::Leapfrog ? "leapfrog" : "euler";
+            metadata.integrator = config.integrator == nbody::Integrator::Leapfrog ? "leapfrog" : "semi-implicit-euler";
             writer = std::make_unique<nbody::TrajectoryWriter>(output, metadata);
-            writer->append(toRecordingState(simulation.particles()));
+            if (steps < experiment.recordingFrameCount() - 1)
+                throw std::invalid_argument("recording needs at least one physics step per frame interval");
+            writer->append(toRecordingState(simulation.particles()), 0);
         }
         double totalSeconds = 0.0;
+        const auto runStart = std::chrono::steady_clock::now();
+        auto lastProgress = runStart;
+        std::size_t nextFrame = 1;
         for (std::size_t step = 1; step <= steps; ++step) {
             const auto start = std::chrono::steady_clock::now();
             simulation.step();
             totalSeconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-            if (writer && (step % recordInterval == 0 || step == steps))
-                writer->append(toRecordingState(simulation.particles()));
+            if (writer && nextFrame < experiment.recordingFrameCount() &&
+                nbody::recordingStep(nextFrame, experiment.recordingFrameCount(), steps) == step) {
+                writer->append(toRecordingState(simulation.particles()), step);
+                ++nextFrame;
+            }
+            const auto now = std::chrono::steady_clock::now();
+            if (now - lastProgress >= std::chrono::seconds(1) || step == steps) {
+                const double elapsed = std::chrono::duration<double>(now - runStart).count();
+                const double remaining = elapsed * (steps - step) / step;
+                std::cerr << "scenario=" << scenario << " backend=" << backendText
+                          << " particles=" << count << " integrator="
+                          << (config.integrator == nbody::Integrator::Leapfrog ? "leapfrog" : "semi-implicit-euler")
+                          << " steps=" << steps << " completed=" << step << " percent="
+                          << (100.0 * step / steps) << " elapsed_seconds=" << elapsed
+                          << " remaining_seconds=" << remaining << '\n';
+                lastProgress = now;
+            }
         }
+        if (writer && nextFrame != experiment.recordingFrameCount())
+            throw std::runtime_error("recording scheduler did not produce the requested frame count");
         simulation.validate();
         if (writer) writer->finish();
         const auto timings = simulation.timings();

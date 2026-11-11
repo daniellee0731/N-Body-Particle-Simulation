@@ -8,7 +8,8 @@
 #include "nbody/scientific/Particle.h"
 
 struct TrajectoryMetadata {
-    std::uint64_t particleCount = 0, frameCount = 0, seed = 0, interval = 1;
+    std::uint64_t particleCount = 0, frameCount = 0, seed = 0, interval = 1, lastStepIndex = 0;
+    std::uint32_t version = 3;
     double timestep = 0, gravity = 1, softening = .05, playbackFps = 30;
     std::string preset, backend, integrator, precision = "single";
 };
@@ -19,6 +20,7 @@ class TrajectoryWriter {
    public:
     TrajectoryWriter(const std::string& path, const TrajectoryMetadata& metadata);
     void append(const std::vector<nbody::scientific::Particle>& particles);
+    void append(const std::vector<nbody::scientific::Particle>& particles, std::uint64_t stepIndex);
     void finish();
     ~TrajectoryWriter();
 
@@ -36,9 +38,11 @@ class TrajectoryReader {
         return metadata_;
     }
     std::vector<nbody::scientific::Vec3> readFrame(std::uint64_t frame);
+    std::uint64_t stepIndex(std::uint64_t frame) const;
 
    private:
     std::ifstream file_;
     TrajectoryMetadata metadata_;
     std::uint64_t headerSize_ = 0;
+    std::vector<std::uint64_t> stepIndices_;
 };
