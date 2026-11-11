@@ -1,0 +1,13 @@
+{
+  "scenario": "disk",
+  "particle_count": 4096,
+  "seed": 42,
+  "gravity": 1.0,
+  "softening": 0.05,
+  "timestep": 0.001,
+  "integrator": "leapfrog",
+  "recommended_steps": 60000,
+  "recording_interval": 1,
+  "playback_fps": 30,
+  "playback_duration_seconds": 60
+}

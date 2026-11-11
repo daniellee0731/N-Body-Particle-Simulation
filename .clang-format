@@ -1,0 +1,18 @@
+BasedOnStyle: Google
+
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+
+BreakBeforeBraces: Attach
+SpaceBeforeParens: ControlStatements
+SpaceBeforeAssignmentOperators: true
+
+PointerAlignment: Left
+ReferenceAlignment: Left
+
+ColumnLimit: 100
+
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false

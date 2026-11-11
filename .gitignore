@@ -1,0 +1,9 @@
+build/
+build-*/
+experiments/recordings/*
+!experiments/recordings/README.md
+experiments/results/*
+!experiments/results/README.md
+*.nbody
+*.csv
+*.partial
