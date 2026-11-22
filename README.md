@@ -1,6 +1,6 @@
 # N-Body Particle Simulation
 
-A C++17 gravitational N-body simulator with four interchangeable compute backends: sequential CPU, OpenMP CPU, naive CUDA, and tiled CUDA. The project includes scenario configuration, trajectory recording and playback, benchmark tools, and correctness tests.
+A C++17 gravitational N-body simulator with sequential and OpenMP direct CPU solvers, experimental SIMD/SoA, sequential and OpenMP Barnes–Hut, and naive and tiled CUDA direct solvers. It includes scenario configuration, trajectory recording and playback, benchmark tools, and correctness tests.
 
 ## 1. Physics
 
@@ -11,6 +11,8 @@ $$
 $$
 
 The public `softening` setting is $\epsilon$ (length), and the solver squares it inside the force equation. All five scenario defaults are $G=1$, $\epsilon=0.05$, and $dt=0.001$. Scenario initial positions, masses, and velocity-generation methods remain scenario-specific. The two-body circular velocity accounts for the softened force law.
+
+Direct CPU and CUDA solvers compute pairwise forces. SIMD/SoA is retained as an experimental direct solver; on the local i7 it was about 13–16% slower than sequential direct at N=4096, despite matching tested forces. Barnes–Hut uses a configurable opening angle `theta`; smaller angles generally improve force accuracy at higher traversal cost. OpenMP Barnes–Hut supports static, dynamic chunks of 1, 8, and 16 targets, and guided scheduling. CUDA currently provides direct-force solvers only and supports semi-implicit Euler.
 
 ## 2. Project structure
 
@@ -47,21 +49,21 @@ git clone https://github.com/daniellee0731/N-Body-Particle-Simulation.git
 cd N-Body-Particle-Simulation
 ```
 
-## 5. Linux / WSL build
+## 5. Linux / WSL CPU build
 
-Install CMake, a C++17 compiler, OpenMP, and (optionally) OpenGL/GLFW/GLEW development packages. Configure and build CPU/OpenMP plus the viewer when its dependencies are available:
+Install CMake, a C++17 compiler, and OpenMP. The viewer is optional; disable it on headless machines.
 
 ```bash
 cmake -S . -B build \
   -DCMAKE_BUILD_TYPE=Release \
   -DNBODY_ENABLE_CUDA=OFF \
-  -DNBODY_ENABLE_OPENGL=ON \
+  -DNBODY_ENABLE_OPENGL=OFF \
   -DNBODY_BUILD_TESTS=ON
 cmake --build build -j 4
 ctest --test-dir build --output-on-failure
 ```
 
-Use `-DNBODY_ENABLE_OPENGL=OFF` on headless machines.
+OpenMP is detected automatically. Confirm CMake reports OpenMP before relying on OpenMP results.
 
 ## 6. Windows build
 
@@ -76,20 +78,34 @@ ctest --test-dir build -C Release --output-on-failure
 
 The viewer can be enabled when OpenGL, GLFW, and GLEW are installed and discoverable by CMake.
 
-## 7. TACC Lonestar6 CUDA build
+## 7. CPU and CUDA builds on Lonestar6
 
-Build and benchmark on an allocated compute node, not a login node. Load compatible GCC, CUDA, and CMake modules, then:
+Use separate build directories and the same verified compiler toolchain for comparable runs. On Lonestar6, check module availability with `module avail`/`module spider`; queue and allocation details are system-specific. CPU-only Release build:
 
 ```bash
-cmake -S . -B build-cuda \
+cmake -S . -B build-ls6-cpu \
+  -DCMAKE_BUILD_TYPE=Release \
+  -DNBODY_ENABLE_CUDA=OFF \
+  -DNBODY_ENABLE_OPENGL=OFF \
+  -DNBODY_BUILD_TESTS=ON
+cmake --build build-ls6-cpu -j 8
+ctest --test-dir build-ls6-cpu --output-on-failure
+```
+
+CUDA Release build for NVIDIA A100 (compute capability 8.0):
+
+```bash
+cmake -S . -B build-ls6-cuda \
   -DCMAKE_BUILD_TYPE=Release \
   -DNBODY_ENABLE_CUDA=ON \
   -DNBODY_ENABLE_OPENGL=OFF \
-  -DNBODY_BUILD_TESTS=ON
-cmake --build build-cuda -j 8
+  -DNBODY_BUILD_TESTS=ON \
+  -DCMAKE_CUDA_ARCHITECTURES=80
+cmake --build build-ls6-cuda -j 8
+ctest --test-dir build-ls6-cuda --output-on-failure
 ```
 
-Within an allocated GPU session, run `nvidia-smi` and `ctest --test-dir build-cuda --output-on-failure`; confirm CUDA was compiled in and runtime tests ran on the device. Queue names and module versions depend on current TACC policy and allocation.
+Run CUDA tests on a CUDA-capable node and confirm CMake found a CUDA compiler. If CUDA is unavailable, CMake warns and builds without CUDA; that is not GPU validation.
 
 ## 8. Run each backend
 
@@ -97,29 +113,42 @@ Run a configured scenario; physics steps are derived automatically. Recordings r
 
 ```bash
 ./build/nbody_simulate --backend sequential --config experiments/configs/plummer.json
-./build/nbody_simulate --backend openmp --threads 8 --config experiments/configs/plummer.json
+./build/nbody_simulate --backend openmp --threads 4 --config experiments/configs/plummer.json
+./build/nbody_simulate --backend simd-soa --config experiments/configs/plummer.json
+./build/nbody_simulate --backend barnes-hut --theta 0.5 --config experiments/configs/plummer.json
+./build/nbody_simulate --backend barnes-hut-openmp --threads 4 --theta 0.5 --schedule static --config experiments/configs/plummer.json
 ./build/nbody_simulate --backend cuda-naive --config experiments/configs/plummer.json
 ./build/nbody_simulate --backend cuda-tiled --config experiments/configs/plummer.json
-./build/nbody_simulate --backend openmp --threads 8 \
+./build/nbody_simulate --backend openmp --threads 4 \
   --config experiments/configs/plummer.json --output experiments/recordings/plummer-new-openmp.nbody
 ```
 
-The CPU and CUDA precision is float32 in these four implementations. Scenario configurations choose the scientific simulation integrator. CUDA compilation/runtime depends on a CUDA-capable build and device.
+The CPU and CUDA precision is float32. Scenario configurations choose the scientific simulation integrator. CUDA compilation/runtime depends on a CUDA-capable build and device.
 
 ## 9. Benchmarks
 
-The common four-backend benchmark is deliberately separate from scenario recording defaults. It always uses float32, semi-implicit Euler, $G=1$, $\epsilon=0.05$, `dt=0.001`, seed 42, two warmup steps, 30 measured steps, and five repetitions. Every backend receives the same deterministic initial particle state for each scenario and particle count. It does not load scenario integrators or silently use leapfrog.
+The benchmark is separate from scenario recording defaults. Supported backends are `sequential`, `openmp`, `simd-soa`, `barnes-hut`, `barnes-hut-openmp`, `cuda-naive`, and `cuda-tiled`. It uses float32, semi-implicit Euler, $G=1$, $\epsilon=0.05$, `dt=0.001`, seed 42, two warmup steps, five measured steps, and three repetitions by default. Every solver receives the same deterministic initial state for each scenario and particle count. `--steps` is measured work per repetition. Barnes–Hut rows include tree build, mass aggregation, traversal, tree-work counters, and direct-relative mean, P95, maximum, and normalized RMS acceleration errors. Absolute maximum and RMS errors are also reported.
 
-Default particle counts are 1,024, 2,048, 4,096, 8,192, and 16,384. OpenMP defaults to 1, 2, 4, and 8 threads. On ECELRC, pass supported thread counts explicitly (including 16, 32, 64, or 128 where permitted and available):
+The benchmark CLI accepts `--threads` or `--thread-counts` from 1 through 128. Keep local runs at 1, 2, and 4 threads; `scripts/run_benchmarks.py` enforces that local limit. Barnes–Hut angles use `--theta-values`; OpenMP Barnes–Hut schedules use `--barnes-schedules` with `static`, `dynamic-1`, `dynamic-8`, `dynamic-16`, and `guided`:
 
 ```bash
-./build/nbody_benchmark --backend all --scenario plummer \
-  --particle-counts 1024,2048,4096,8192,16384 \
-  --thread-counts 1,2,4,8,16,32,64,128 --steps 30 --repetitions 5 \
-  --output experiments/results/ecelrc-openmp.csv
+./build/nbody_benchmark --backend barnes-hut --scenario plummer \
+  --particle-counts 128,256,512,1024,2048,4096 \
+  --theta-values 0.2,0.3,0.5,0.7,1.0 --steps 5 --repetitions 3 \
+  --output experiments/results/local-barnes-hut.csv
 ```
 
-`--steps` is measured work per repetition, not scenario simulation duration. Performance benchmark duration is wall-clock measurement of the measured steps; warmups are excluded. The benchmark does not print progress inside timed loops. Local generated CSVs belong under `experiments/results/`; that directory keeps generated outputs out of source control.
+For OpenMP Barnes–Hut, select the backend and schedule explicitly:
+
+```bash
+./build/nbody_benchmark --backend barnes-hut-openmp \
+  --particle-counts 1024,2048,4096,8192 \
+  --theta-values 0.5,0.7 --thread-counts 1,2,4 \
+  --barnes-schedules static --steps 20 --repetitions 3 \
+  --output experiments/results/bh-openmp.csv
+```
+
+The wall-step measurement includes CPU force computation and integration; Barnes–Hut tree rebuilding is part of the force step. CUDA state remains device-resident across measured steps. CUDA events measure force and integration and synchronize at step completion. CUDA wall-step time excludes warmup allocation and initial upload; the final device-to-host readback is reported separately. `transfer_inclusive_step_seconds` adds that final readback amortized over measured steps, not a transfer on each step. Allocation and initial upload are not separately timed. CSV output files are truncated when opened, so choose a new output path for each run. Generated CSVs are ignored by Git.
 
 ## 10. Recordings and playback
 
@@ -138,7 +167,7 @@ The existing `.nbody` files are legacy recordings created with earlier configura
 
 ## 11. Tests
 
-CPU tests cover shared parameters, derived step counts, deterministic initialization, softened force evaluation, both integrators, sequential/OpenMP agreement, frame schedules and timestamps, old trajectory playback, invalid configuration rejection, encounter approach, and short collapse stability/convergence checks. CUDA behavior must be checked on a CUDA build and GPU; a CPU-only test run does not establish CUDA correctness.
+CPU tests cover shared parameters, derived step counts, deterministic initialization, softened force evaluation, direct and Barnes–Hut solver agreement, OpenMP agreement, both integrators, trajectory schedules and legacy playback, invalid configuration rejection, encounter approach, and short stability/convergence checks. CUDA solver tests run only when built with CUDA and a CUDA device is present; a CPU-only test run does not establish CUDA correctness.
 
 ```bash
 ctest --test-dir build --output-on-failure

@@ -34,6 +34,8 @@ add_library(nbody_physics
     src/physics/InitialConditions.cpp
     src/solvers/SequentialSolver.cpp
     src/solvers/OpenMPSolver.cpp
+    src/solvers/SimdSoaSolver.cpp
+    src/solvers/BarnesHutSolver.cpp
     src/solvers/SolverFactory.cpp)
 target_include_directories(nbody_physics PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 if(OpenMP_CXX_FOUND)

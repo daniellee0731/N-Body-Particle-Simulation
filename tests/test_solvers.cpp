@@ -1,8 +1,10 @@
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 
 #include "nbody/scientific/InitialConditions.h"
@@ -109,10 +111,16 @@ int main() {
                                 {{0.0f, 0.0f, 0.0f}, {}, 0.0f}};
         auto cpu = nbody::makeSequentialSolver();
         const auto forces = cpu->accelerations(sample, config);
+        auto simd = nbody::makeSimdSoaSolver();
+        const auto simdForces = simd->accelerations(sample, config);
         const double softenedR2 = 1.0 + 0.03 * 0.03;
         const double expected = 3.0 / std::pow(softenedR2, 1.5);
         require(std::abs(forces[0].x - expected) < 2e-6, "single-precision softened force mismatch");
         require(std::abs(forces[2].x - expected) < 2e-6, "zero-mass target force mismatch");
+        for (std::size_t i = 0; i < sample.size(); ++i) {
+            require(distance(forces[i], simdForces[i]) < 2e-6,
+                    "SIMD/SoA force mismatch on coincident or zero-mass particles");
+        }
 
         auto initial = createInitialState("plummer", 96, 991, config.gravity);
         const auto repeated = createInitialState("plummer", 96, 991, config.gravity);
@@ -128,14 +136,192 @@ int main() {
         auto doubleForce = scientific::makeSequentialSolver();
         const auto reference = doubleForce->accelerations(doubleState, 1.0, 0.03);
         const auto floatForce = cpu->accelerations(initial, config);
+        const auto simdFloatForce = simd->accelerations(initial, config);
         double maxError = 0.0;
+        double maxSimdAbsoluteError = 0.0;
+        double sumSimdErrorSquared = 0.0;
+        double sumDirectForceSquared = 0.0;
         for (std::size_t i = 0; i < initial.size(); ++i) {
             const Vec3f doubleForceValue{static_cast<float>(reference[i].x),
                                        static_cast<float>(reference[i].y),
                                        static_cast<float>(reference[i].z)};
             maxError = std::max(maxError, distance(floatForce[i], doubleForceValue));
+            const double simdAbsoluteError = distance(floatForce[i], simdFloatForce[i]);
+            const double directMagnitude = distance(floatForce[i], Vec3f{});
+            maxSimdAbsoluteError = std::max(maxSimdAbsoluteError, simdAbsoluteError);
+            sumSimdErrorSquared += simdAbsoluteError * simdAbsoluteError;
+            sumDirectForceSquared += directMagnitude * directMagnitude;
+            require(simdAbsoluteError < 2e-5 * std::max(1.0, directMagnitude),
+                    "SIMD/SoA acceleration differs from the original direct solver");
         }
         require(maxError < 2e-5, "single-precision force exceeds the double-precision tolerance");
+
+        const auto bhInitial = createInitialState("plummer", 128, 114, config.gravity,
+                                                  config.softening);
+        const auto bhDirect = cpu->accelerations(bhInitial, config);
+        for (const float theta : {0.2f, 0.3f, 0.5f, 0.7f, 1.0f}) {
+            auto bh = makeBarnesHutSolver(theta);
+            const auto approximation = bh->accelerations(bhInitial, config);
+            std::vector<double> relativeErrors;
+            double errorSquared = 0.0, referenceSquared = 0.0;
+            double maxAbsoluteError = 0.0;
+            for (std::size_t i = 0; i < bhInitial.size(); ++i) {
+                const double error = distance(approximation[i], bhDirect[i]);
+                const double magnitude = distance(bhDirect[i], Vec3f{});
+                relativeErrors.push_back(error / std::max(magnitude, 1e-30));
+                errorSquared += error * error;
+                referenceSquared += magnitude * magnitude;
+                maxAbsoluteError = std::max(maxAbsoluteError, error);
+            }
+            std::sort(relativeErrors.begin(), relativeErrors.end());
+            const double meanRelative = std::accumulate(relativeErrors.begin(),
+                                                        relativeErrors.end(), 0.0) /
+                                        relativeErrors.size();
+            const double p95Relative = relativeErrors[(95 * relativeErrors.size() + 99) / 100 - 1];
+            const double maxRelative = relativeErrors.back();
+            const double normalizedRms = std::sqrt(errorSquared / referenceSquared);
+            const auto treeTimings = bh->timings();
+            require(treeTimings.treeBuildSeconds > 0.0 &&
+                        treeTimings.massAggregationSeconds > 0.0 &&
+                        treeTimings.forceTraversalSeconds > 0.0 &&
+                        treeTimings.treeNodesVisited > 0,
+                    "Barnes-Hut build, aggregation, or traversal diagnostics are missing");
+            for (const int threads : {1, 2, 4}) {
+                for (const auto schedule : {BarnesHutSchedule::Static,
+                                            BarnesHutSchedule::Dynamic1,
+                                            BarnesHutSchedule::Dynamic8,
+                                            BarnesHutSchedule::Dynamic16,
+                                            BarnesHutSchedule::Guided}) {
+                    auto parallelBh = makeOpenMPBarnesHutSolver(theta, threads, schedule);
+                    const auto parallelForce = parallelBh->accelerations(bhInitial, config);
+                    for (std::size_t i = 0; i < bhInitial.size(); ++i) {
+                        require(distance(approximation[i], parallelForce[i]) < 1e-7,
+                                "parallel Barnes-Hut acceleration differs from sequential Barnes-Hut");
+                    }
+                    const auto parallelTiming = parallelBh->timings();
+                    require(parallelTiming.treeNodesVisited == treeTimings.treeNodesVisited &&
+                                parallelTiming.acceptedApproximations ==
+                                    treeTimings.acceptedApproximations &&
+                                parallelTiming.directInteractions == treeTimings.directInteractions,
+                            "parallel Barnes-Hut thread-local diagnostics did not combine correctly");
+                }
+            }
+            std::cout << "Barnes-Hut theta=" << theta << " mean_rel=" << meanRelative
+                      << " p95_rel=" << p95Relative << " max_rel=" << maxRelative
+                      << " normalized_rms=" << normalizedRms
+                      << " max_abs=" << maxAbsoluteError << '\n';
+            if (theta == 0.2f) {
+                require(maxAbsoluteError < 2e-5,
+                        "small-theta Barnes-Hut force does not approach the direct solver");
+            }
+        }
+        auto zeroTheta = makeBarnesHutSolver(0.0f);
+        const auto exactTreeForce = zeroTheta->accelerations(bhInitial, config);
+        for (std::size_t i = 0; i < bhInitial.size(); ++i) {
+            require(distance(exactTreeForce[i], bhDirect[i]) < 2e-5,
+                    "zero-theta Barnes-Hut traversal does not agree with the direct solver");
+        }
+
+        Simulation directEvolution(bhInitial, config, makeSequentialSolver());
+        Simulation treeEvolution(bhInitial, config, makeBarnesHutSolver(0.0f));
+        for (int step = 0; step < 4; ++step) {
+            directEvolution.step();
+            treeEvolution.step();
+        }
+        for (std::size_t i = 0; i < bhInitial.size(); ++i) {
+            require(distance(directEvolution.particles()[i].position,
+                             treeEvolution.particles()[i].position) < 2e-5 &&
+                        distance(directEvolution.particles()[i].velocity,
+                                 treeEvolution.particles()[i].velocity) < 2e-5,
+                    "Barnes-Hut did not rebuild and follow the direct solver as particles moved");
+        }
+
+        auto compareParallelBarnes = [&](const ParticleState& particles, float theta) {
+            auto sequentialBh = makeBarnesHutSolver(theta);
+            const auto sequentialForce = sequentialBh->accelerations(particles, config);
+            for (const int threads : {1, 2, 4}) {
+                auto parallelBh = makeOpenMPBarnesHutSolver(theta, threads);
+                const auto parallelForce = parallelBh->accelerations(particles, config);
+                require(parallelForce.size() == sequentialForce.size(),
+                        "parallel Barnes-Hut returned the wrong acceleration count");
+                for (std::size_t i = 0; i < particles.size(); ++i) {
+                    require(distance(parallelForce[i], sequentialForce[i]) < 1e-7,
+                            "parallel Barnes-Hut scenario force mismatch");
+                }
+            }
+        };
+        compareParallelBarnes(createInitialState("disk", 128, 214, config.gravity,
+                                                  config.softening), 0.5f);
+        ParticleState clustered(96);
+        for (std::size_t i = 0; i < clustered.size(); ++i) {
+            const float centerX = static_cast<float>(i % 3) * 4.0f;
+            const float centerY = static_cast<float>((i % 2) * 2.0f);
+            const float offset = static_cast<float>(i / 3) * 1e-3f;
+            clustered[i] = {{centerX + offset, centerY - offset, 0.25f * offset}, {},
+                            1.0f / clustered.size()};
+        }
+        compareParallelBarnes(clustered, 0.5f);
+        compareParallelBarnes({}, 0.5f);
+        compareParallelBarnes(ParticleState{{{0.0f, 0.0f, 0.0f}, {}, 1.0f}}, 0.5f);
+        compareParallelBarnes(ParticleState{
+                                  {{1.0f, 1.0f, 1.0f}, {}, 0.5f},
+                                  {{1.0f, 1.0f, 1.0f}, {}, 0.5f},
+                                  {{1.0f + 1e-7f, 1.0f, 1.0f}, {}, 0.5f}},
+                              0.5f);
+
+        for (const int threads : {1, 2, 4}) {
+            Simulation sequentialMultiStep(bhInitial, config, makeBarnesHutSolver(0.5f));
+            Simulation parallelMultiStep(bhInitial, config,
+                                         makeOpenMPBarnesHutSolver(0.5f, threads));
+            for (int step = 0; step < 6; ++step) {
+                sequentialMultiStep.step();
+                parallelMultiStep.step();
+            }
+            for (std::size_t i = 0; i < bhInitial.size(); ++i) {
+                require(distance(sequentialMultiStep.particles()[i].position,
+                                 parallelMultiStep.particles()[i].position) < 1e-7 &&
+                            distance(sequentialMultiStep.particles()[i].velocity,
+                                     parallelMultiStep.particles()[i].velocity) < 1e-7,
+                        "parallel Barnes-Hut multi-step state differs from sequential Barnes-Hut");
+            }
+        }
+
+        ParticleState aggregationState;
+        double clusterMass = 0.0, clusterMomentX = 0.0;
+        for (int i = 0; i < 16; ++i) {
+            const float x = -0.2f + 0.01f * i;
+            const float mass = static_cast<float>(i + 1);
+            aggregationState.push_back({{x, 0.0f, 0.0f}, {}, mass});
+            clusterMass += mass;
+            clusterMomentX += static_cast<double>(mass) * x;
+        }
+        aggregationState.push_back({{10.0f, 0.0f, 0.0f}, {}, 0.0f});
+        auto aggregationSolver = makeBarnesHutSolver(10.0f);
+        const auto aggregatedForce = aggregationSolver->accelerations(aggregationState, config);
+        const double clusterComX = clusterMomentX / clusterMass;
+        const double deltaX = clusterComX - 10.0;
+        const double expectedAggregateX = config.gravity * clusterMass * deltaX /
+            std::pow(deltaX * deltaX + config.softening * config.softening, 1.5);
+        require(std::abs(aggregatedForce.back().x - expectedAggregateX) < 2e-5,
+                "Barnes-Hut node mass or center-of-mass aggregation is incorrect");
+
+        ParticleState coincident(40, Particle{{1.0f, -2.0f, 0.5f}, {}, 0.25f});
+        auto degenerateTree = makeBarnesHutSolver(0.7f);
+        const auto coincidentForce = degenerateTree->accelerations(coincident, config);
+        for (const auto& force : coincidentForce) {
+            require(std::isfinite(force.x) && std::isfinite(force.y) &&
+                        std::isfinite(force.z) && distance(force, Vec3f{}) == 0.0,
+                    "Barnes-Hut coincident-particle handling is not finite and self-free");
+        }
+        require(makeBarnesHutSolver(0.5f)->accelerations({}, config).empty(),
+                "Barnes-Hut empty-state handling");
+        bool invalidThetaRejected = false;
+        try {
+            (void)makeBarnesHutSolver(-0.1f);
+        } catch (const std::invalid_argument&) {
+            invalidThetaRejected = true;
+        }
+        require(invalidThetaRejected, "Barnes-Hut accepted a negative opening angle");
 
         auto floatOneStep = initial;
         auto doubleOneStep = doubleState;
@@ -157,14 +343,22 @@ int main() {
         }
 
         nbody::Simulation floatRepeated(initial, config, nbody::makeSequentialSolver());
+        nbody::Simulation simdRepeated(initial, config, nbody::makeSimdSoaSolver());
         auto doubleRepeated = scientific::createInitialConditions("plummer", 96, 991, 1.0);
         auto doubleRepeatedSolver = scientific::makeSequentialSolver();
         for (int step = 0; step < 8; ++step) {
             floatRepeated.step();
+            simdRepeated.step();
             doubleRepeatedSolver->step(doubleRepeated, config.timestep, config.gravity,
                                        config.softening, scientific::Integrator::SemiImplicitEuler);
         }
         for (std::size_t i = 0; i < initial.size(); ++i) {
+            require(distance(floatRepeated.particles()[i].position,
+                             simdRepeated.particles()[i].position) < 1e-7,
+                    "SIMD/SoA repeated-step position mismatch");
+            require(distance(floatRepeated.particles()[i].velocity,
+                             simdRepeated.particles()[i].velocity) < 1e-7,
+                    "SIMD/SoA repeated-step velocity mismatch");
             const nbody::Vec3f doublePosition{
                 static_cast<float>(doubleRepeated[i].position.x),
                 static_cast<float>(doubleRepeated[i].position.y),
@@ -179,7 +373,7 @@ int main() {
                     "single/double precision repeated-step velocity mismatch");
         }
 
-        for (const int threads : {1, 2, 4, 8}) {
+        for (const int threads : {1, 2, 4}) {
             nbody::Simulation serial(initial, config, nbody::makeSequentialSolver());
             nbody::Simulation parallel(initial, config, nbody::makeOpenMPSolver(threads));
             for (int i = 0; i < 8; ++i) {
@@ -256,7 +450,10 @@ int main() {
         std::cout << "SKIP: CUDA runtime checks; this is a CPU-only build.\n";
 #endif
 
-        std::cout << "Performance solver checks passed; maximum force difference vs double precision=" << maxError << '\n';
+        std::cout << "Solver checks passed; max float/double force difference=" << maxError
+                  << ", max SIMD absolute acceleration error=" << maxSimdAbsoluteError
+                  << ", normalized SIMD RMS acceleration error="
+                  << std::sqrt(sumSimdErrorSquared / sumDirectForceSquared) << '\n';
     } catch (const std::exception& error) {
         std::cerr << "Solver test failure: " << error.what() << '\n';
         return 1;

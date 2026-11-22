@@ -1,5 +1,6 @@
 build/
 build-*/
+.venv/
 experiments/recordings/*
 !experiments/recordings/README.md
 experiments/results/*
@@ -7,3 +8,9 @@ experiments/results/*
 *.nbody
 *.csv
 *.partial
+*.log
+slurm-*.out
+slurm-*.err
+/nbody_simulate
+/nbody_benchmark
+/nbody_viewer

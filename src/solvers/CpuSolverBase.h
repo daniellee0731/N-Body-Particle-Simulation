@@ -26,6 +26,7 @@ class CpuSolverBase : public Solver {
                                      const SimulationConfig& config) override {
         validateConfig(config);
         validateState(state);
+        resetDetailedTimings();
         std::vector<Vec3f> result;
         computeAccelerations(state, config, result);
         return result;
@@ -37,6 +38,7 @@ class CpuSolverBase : public Solver {
             throw std::invalid_argument("solver does not support selected integrator");
         }
 
+        resetDetailedTimings();
         const auto forceStart = Clock::now();
         computeAccelerations(state, config, first_);
         const auto forceEnd = Clock::now();
@@ -58,13 +60,26 @@ class CpuSolverBase : public Solver {
     }
 
     SolverTimings timings() const override {
-        return timings_;
+        SolverTimings result = timings_;
+        const SolverTimings detailed = detailedTimings();
+        result.allocationSeconds = detailed.allocationSeconds;
+        result.preprocessingSeconds = detailed.preprocessingSeconds;
+        result.treeBuildSeconds = detailed.treeBuildSeconds;
+        result.massAggregationSeconds = detailed.massAggregationSeconds;
+        result.forceTraversalSeconds = detailed.forceTraversalSeconds;
+        result.treeNodesVisited = detailed.treeNodesVisited;
+        result.acceptedApproximations = detailed.acceptedApproximations;
+        result.directInteractions = detailed.directInteractions;
+        return result;
     }
 
   protected:
     virtual void computeAccelerations(const ParticleState& state,
                                       const SimulationConfig& config,
                                       std::vector<Vec3f>& output) const = 0;
+
+    virtual void resetDetailedTimings() const {}
+    virtual SolverTimings detailedTimings() const { return {}; }
 
     template <typename Function>
     void forEachParticle(std::size_t count, const Function& function) const {

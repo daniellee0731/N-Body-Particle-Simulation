@@ -243,7 +243,7 @@ int main() {
             auto expected = reference;
             for (int k = 0; k < 12; ++k)
                 solver->step(expected, .0002, G, .03, method);
-            for (int threads : {1, 2, 4, 8}) {
+            for (int threads : {1, 2, 4}) {
                 auto actual = reference, repeated = reference;
                 auto omp = makeOpenMPSolver(threads), ompRepeat = makeOpenMPSolver(threads);
                 for (int k = 0; k < 12; ++k) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -13,7 +14,17 @@ struct SolverTimings {
     double forceSeconds = 0.0;
     double integrationSeconds = 0.0;
     double transferSeconds = 0.0;
+    double allocationSeconds = 0.0;
+    double preprocessingSeconds = 0.0;
+    double treeBuildSeconds = 0.0;
+    double massAggregationSeconds = 0.0;
+    double forceTraversalSeconds = 0.0;
+    std::uint64_t treeNodesVisited = 0;
+    std::uint64_t acceptedApproximations = 0;
+    std::uint64_t directInteractions = 0;
 };
+
+enum class BarnesHutSchedule { Static, Dynamic1, Dynamic8, Dynamic16, Guided };
 
 class Solver {
   public:
@@ -29,6 +40,13 @@ class Solver {
 
 std::unique_ptr<Solver> makeSequentialSolver();
 std::unique_ptr<Solver> makeOpenMPSolver(int threads = 0);
+std::unique_ptr<Solver> makeSimdSoaSolver();
+std::unique_ptr<Solver> makeBarnesHutSolver(float theta = 0.5f);
+std::unique_ptr<Solver> makeOpenMPBarnesHutSolver(
+    float theta = 0.5f, int threads = 0,
+    BarnesHutSchedule schedule = BarnesHutSchedule::Static);
+BarnesHutSchedule parseBarnesHutSchedule(const std::string& name);
+const char* barnesHutScheduleName(BarnesHutSchedule schedule);
 bool cudaBackendAvailable();
 std::string hardwareDescription();
 std::unique_ptr<Solver> makeCudaSolver(Backend backend, int blockSize = 256);

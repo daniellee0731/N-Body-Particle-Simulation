@@ -11,19 +11,29 @@ def main():
     parser.add_argument("--executable", default="build/nbody_benchmark")
     parser.add_argument("--output", default="experiments/results/cpu_scaling.csv")
     parser.add_argument("--scenario", default="plummer")
-    parser.add_argument("--steps", type=int, default=10)
-    parser.add_argument("--repetitions", type=int, default=5)
-    parser.add_argument("--threads", type=int, default=0, help="0 runs 1, 2, 4, and 8 threads")
+    parser.add_argument("--steps", type=int, default=5)
+    parser.add_argument("--repetitions", type=int, default=3)
+    parser.add_argument("--threads", type=int, default=0, help="0 runs 1, 2, and 4 threads")
     parser.add_argument(
         "--thread-counts",
-        help="comma-separated OpenMP counts, for example 1,2,4,8,16,32",
+        help="comma-separated local OpenMP counts; allowed values are 1, 2, and 4",
     )
     parser.add_argument(
         "--counts",
-        default="1024,2048,4096,8192,16384",
+        default="128,256,512,1024,2048,4096",
         help="comma-separated particle counts",
     )
     args = parser.parse_args()
+
+    if args.threads not in (0, 1, 2, 4):
+        parser.error("local OpenMP thread counts are limited to 1, 2, or 4")
+    if args.thread_counts:
+        try:
+            thread_counts = [int(value) for value in args.thread_counts.split(",")]
+        except ValueError:
+            parser.error("--thread-counts must be comma-separated integers")
+        if not thread_counts or any(value not in (1, 2, 4) for value in thread_counts):
+            parser.error("local OpenMP thread counts are limited to 1, 2, or 4")
 
     output = pathlib.Path(args.output)
     output.parent.mkdir(parents=True, exist_ok=True)

@@ -5,7 +5,7 @@
 namespace nbody {
 
 enum class Integrator { SemiImplicitEuler, Leapfrog };
-enum class Backend { Sequential, OpenMP, CudaNaive, CudaTiled };
+enum class Backend { Sequential, OpenMP, SimdSoa, BarnesHut, BarnesHutOpenMP, CudaNaive, CudaTiled };
 
 struct SimulationConfig {
     float timestep = 0.005f;

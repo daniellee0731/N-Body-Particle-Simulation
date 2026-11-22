@@ -22,10 +22,15 @@ std::vector<nbody::scientific::Particle> toRecordingState(const nbody::ParticleS
     return result;
 }
 
-std::unique_ptr<nbody::Solver> makeSolver(nbody::Backend backend, int threads, int blockSize) {
+std::unique_ptr<nbody::Solver> makeSolver(nbody::Backend backend, int threads, int blockSize,
+                                         float theta, nbody::BarnesHutSchedule schedule) {
     switch (backend) {
         case nbody::Backend::Sequential: return nbody::makeSequentialSolver();
         case nbody::Backend::OpenMP: return nbody::makeOpenMPSolver(threads);
+        case nbody::Backend::SimdSoa: return nbody::makeSimdSoaSolver();
+        case nbody::Backend::BarnesHut: return nbody::makeBarnesHutSolver(theta);
+        case nbody::Backend::BarnesHutOpenMP:
+            return nbody::makeOpenMPBarnesHutSolver(theta, threads, schedule);
         case nbody::Backend::CudaNaive:
         case nbody::Backend::CudaTiled: return nbody::makeCudaSolver(backend, blockSize);
     }
@@ -33,9 +38,9 @@ std::unique_ptr<nbody::Solver> makeSolver(nbody::Backend backend, int threads, i
 }
 
 void usage() {
-    std::cout << "nbody_simulate --backend sequential|openmp|cuda-naive|cuda-tiled "
+    std::cout << "nbody_simulate --backend sequential|openmp|simd-soa|barnes-hut|barnes-hut-openmp|cuda-naive|cuda-tiled "
                  "--scenario two_body|plummer|disk|encounter|collapse [options]\n"
-                 "Options: --config FILE --particles N --threads N --block-size N --steps N --timestep DT "
+                 "Options: --config FILE --particles N --threads N --theta THETA --schedule NAME --block-size N --steps N --timestep DT "
                  "--softening E --gravity G --seed N --integrator semi-implicit-euler|leapfrog "
                  "--output FILE\n";
 }
@@ -46,6 +51,8 @@ int main(int argc, char** argv) {
         std::string backendText = "sequential", scenario = "encounter", output;
         std::size_t count = 0, steps = 0;
         int threads = 0, blockSize = 256;
+        float theta = 0.5f;
+        nbody::BarnesHutSchedule schedule = nbody::BarnesHutSchedule::Static;
         bool scenarioSet = false, timestepSet = false, gravitySet = false, softeningSet = false;
         bool seedSet = false, integratorSet = false;
         float requestedTimestep = 0, requestedGravity = 0, requestedSoftening = 0;
@@ -79,6 +86,8 @@ int main(int argc, char** argv) {
             else if (arg == "--scenario" || arg == "--initialization" || arg == "-i") { scenario = value(); scenarioSet = true; }
             else if (arg == "--particles" || arg == "-n") { count = std::stoull(value()); countSet = true; }
             else if (arg == "--threads") threads = std::stoi(value());
+            else if (arg == "--theta") theta = std::stof(value());
+            else if (arg == "--schedule") schedule = nbody::parseBarnesHutSchedule(value());
             else if (arg == "--block-size") blockSize = std::stoi(value());
             else if (arg == "--steps") { steps = std::stoull(value()); stepsSet = true; }
             else if (arg == "--timestep" || arg == "-t") { requestedTimestep = std::stof(value()); timestepSet = true; }
@@ -122,7 +131,7 @@ int main(int argc, char** argv) {
 
         auto state = nbody::createInitialState(scenario, count, config.seed, config.gravity, config.softening);
         nbody::Simulation simulation(std::move(state), config,
-                                     makeSolver(backend, threads, blockSize));
+                                     makeSolver(backend, threads, blockSize, theta, schedule));
         std::unique_ptr<nbody::TrajectoryWriter> writer;
         if (!output.empty()) {
             const auto parent = std::filesystem::path(output).parent_path();

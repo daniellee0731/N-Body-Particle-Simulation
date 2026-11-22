@@ -14,15 +14,20 @@
 #include "nbody/Trajectory.h"
 
 namespace {
-std::unique_ptr<nbody::Solver> makeSolver(nbody::Backend backend, int threads, int blockSize) {
+std::unique_ptr<nbody::Solver> makeSolver(nbody::Backend backend, int threads, int blockSize,
+                                         float theta, nbody::BarnesHutSchedule schedule) {
     if (backend == nbody::Backend::Sequential) return nbody::makeSequentialSolver();
     if (backend == nbody::Backend::OpenMP) return nbody::makeOpenMPSolver(threads);
+    if (backend == nbody::Backend::SimdSoa) return nbody::makeSimdSoaSolver();
+    if (backend == nbody::Backend::BarnesHut) return nbody::makeBarnesHutSolver(theta);
+    if (backend == nbody::Backend::BarnesHutOpenMP)
+        return nbody::makeOpenMPBarnesHutSolver(theta, threads, schedule);
     return nbody::makeCudaSolver(backend, blockSize);
 }
 
 void usage() {
-    std::cout << "nbody_viewer [--backend sequential|openmp|cuda-naive|cuda-tiled] "
-                 "[--threads N] [--block-size N] [--scenario NAME] [--particles N] "
+    std::cout << "nbody_viewer [--backend sequential|openmp|simd-soa|barnes-hut|barnes-hut-openmp|cuda-naive|cuda-tiled] "
+                 "[--threads N] [--theta THETA] [--schedule NAME] [--block-size N] [--scenario NAME] [--particles N] "
                  "[--timestep DT] [--softening E] [--gravity G] [--seed N] "
                  "[--integrator euler|leapfrog] [--playback FILE]\n"
                  "Controls: Esc exit, Space pause/resume, arrows step playback, +/- playback "
@@ -36,6 +41,8 @@ int main(int argc, char** argv) {
         std::string renderMode = "points";
         std::size_t particleCount = 1000;
         int threads = 0, blockSize = 256;
+        float theta = 0.5f;
+        nbody::BarnesHutSchedule schedule = nbody::BarnesHutSchedule::Static;
         float densityExposure = 0.18f;
         nbody::SimulationConfig config;
         for (int i = 1; i < argc; ++i) {
@@ -47,6 +54,8 @@ int main(int argc, char** argv) {
             if (arg == "--help") { usage(); return 0; }
             else if (arg == "--backend") backendText = value();
             else if (arg == "--threads") threads = std::stoi(value());
+            else if (arg == "--theta") theta = std::stof(value());
+            else if (arg == "--schedule") schedule = nbody::parseBarnesHutSchedule(value());
             else if (arg == "--block-size") blockSize = std::stoi(value());
             else if (arg == "--scenario" || arg == "--initialization") scenario = value();
             else if (arg == "--particles") particleCount = std::stoull(value());
@@ -86,7 +95,7 @@ int main(int argc, char** argv) {
             state = nbody::createInitialState(scenario, particleCount, config.seed, config.gravity,
                                               config.softening);
             simulation = std::make_unique<nbody::Simulation>(
-                state, config, makeSolver(backend, threads, blockSize));
+                state, config, makeSolver(backend, threads, blockSize, theta, schedule));
         }
 
         Renderer renderer;
@@ -133,7 +142,8 @@ int main(int argc, char** argv) {
             } else {
                 if (renderer.consumeReset()) {
                     simulation = std::make_unique<nbody::Simulation>(
-                        originalInitial, config, makeSolver(backend, threads, blockSize));
+                        originalInitial, config, makeSolver(backend, threads, blockSize, theta,
+                                                            schedule));
                     accumulator = 0.0;
                 }
                 const int selected = renderer.consumePresetRequest();
@@ -144,7 +154,8 @@ int main(int argc, char** argv) {
                         nbody::createInitialState(scenario, count, config.seed, config.gravity,
                                                   config.softening);
                     simulation = std::make_unique<nbody::Simulation>(
-                        originalInitial, config, makeSolver(backend, threads, blockSize));
+                        originalInitial, config, makeSolver(backend, threads, blockSize, theta,
+                                                            schedule));
                     accumulator = 0.0;
                 }
                 accumulator += std::min(elapsed, 0.25);

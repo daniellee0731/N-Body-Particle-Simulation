@@ -27,13 +27,23 @@ Backend parseBackend(const std::string& name) {
     if (name == "openmp") {
         return Backend::OpenMP;
     }
+    if (name == "simd-soa") {
+        return Backend::SimdSoa;
+    }
+    if (name == "barnes-hut") {
+        return Backend::BarnesHut;
+    }
+    if (name == "barnes-hut-openmp") {
+        return Backend::BarnesHutOpenMP;
+    }
     if (name == "cuda-naive") {
         return Backend::CudaNaive;
     }
     if (name == "cuda-tiled") {
         return Backend::CudaTiled;
     }
-    throw std::invalid_argument("backend must be sequential, openmp, cuda-naive, or cuda-tiled");
+    throw std::invalid_argument(
+        "backend must be sequential, openmp, simd-soa, barnes-hut, barnes-hut-openmp, cuda-naive, or cuda-tiled");
 }
 
 const char* backendName(Backend backend) {
@@ -42,10 +52,42 @@ const char* backendName(Backend backend) {
             return "sequential";
         case Backend::OpenMP:
             return "openmp";
+        case Backend::SimdSoa:
+            return "simd-soa";
+        case Backend::BarnesHut:
+            return "barnes-hut";
+        case Backend::BarnesHutOpenMP:
+            return "barnes-hut-openmp";
         case Backend::CudaNaive:
             return "cuda-naive";
         case Backend::CudaTiled:
             return "cuda-tiled";
+    }
+    return "unknown";
+}
+
+BarnesHutSchedule parseBarnesHutSchedule(const std::string& name) {
+    if (name == "static") return BarnesHutSchedule::Static;
+    if (name == "dynamic-1") return BarnesHutSchedule::Dynamic1;
+    if (name == "dynamic-8") return BarnesHutSchedule::Dynamic8;
+    if (name == "dynamic-16") return BarnesHutSchedule::Dynamic16;
+    if (name == "guided") return BarnesHutSchedule::Guided;
+    throw std::invalid_argument(
+        "Barnes-Hut schedule must be static, dynamic-1, dynamic-8, dynamic-16, or guided");
+}
+
+const char* barnesHutScheduleName(BarnesHutSchedule schedule) {
+    switch (schedule) {
+        case BarnesHutSchedule::Static:
+            return "static";
+        case BarnesHutSchedule::Dynamic1:
+            return "dynamic-1";
+        case BarnesHutSchedule::Dynamic8:
+            return "dynamic-8";
+        case BarnesHutSchedule::Dynamic16:
+            return "dynamic-16";
+        case BarnesHutSchedule::Guided:
+            return "guided";
     }
     return "unknown";
 }
