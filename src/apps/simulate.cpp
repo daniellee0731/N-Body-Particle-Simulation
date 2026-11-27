@@ -39,7 +39,7 @@ std::unique_ptr<nbody::Solver> makeSolver(nbody::Backend backend, int threads, i
 
 void usage() {
     std::cout << "nbody_simulate --backend sequential|openmp|simd-soa|barnes-hut|barnes-hut-openmp|cuda-naive|cuda-tiled "
-                 "--scenario two_body|plummer|disk|encounter|collapse [options]\n"
+                 "--scenario two_body|plummer|disk|encounter|collapse|milky_way [options]\n"
                  "Options: --config FILE --particles N --threads N --theta THETA --schedule NAME --block-size N --steps N --timestep DT "
                  "--softening E --gravity G --seed N --integrator semi-implicit-euler|leapfrog "
                  "--output FILE\n";
@@ -145,7 +145,7 @@ int main(int argc, char** argv) {
             metadata.gravity = config.gravity;
             metadata.softening = config.softening;
             metadata.preset = scenario;
-            metadata.backend = backendText;
+            metadata.backend = (backendText == "barnes-hut-openmp") ? "barnes-hut-omp" : backendText;
             metadata.integrator = config.integrator == nbody::Integrator::Leapfrog ? "leapfrog" : "semi-implicit-euler";
             writer = std::make_unique<nbody::TrajectoryWriter>(output, metadata);
             if (steps < experiment.recordingFrameCount() - 1)

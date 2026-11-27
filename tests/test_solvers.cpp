@@ -46,14 +46,18 @@ int main() {
                 "two-body circular speed follows the requested softened force law");
         const std::filesystem::path configRoot =
             std::filesystem::path(NBODY_SOURCE_DIR) / "experiments/configs";
-        const std::size_t expectedSteps[] = {15000, 20000, 30000, 55000, 20000};
-        const char* scenarios[] = {"two_body", "plummer", "disk", "encounter", "collapse"};
-        for (std::size_t i = 0; i < 5; ++i) {
+        const std::size_t expectedSteps[] = {15000, 20000, 30000, 55000, 20000, 25000};
+        const std::size_t expectedCounts[] = {2, 2048, 4096, 4096, 2048, 16384};
+        const char* scenarios[] = {"two_body", "plummer", "disk", "encounter", "collapse", "milky_way"};
+        for (std::size_t i = 0; i < 6; ++i) {
             const auto c = loadExperimentConfig(configRoot / (std::string(scenarios[i]) + ".json"));
-            require(c.physicsSteps() == expectedSteps[i] && c.recordingFrameCount() == 1800,
+            require(c.particleCount == expectedCounts[i] && c.physicsSteps() == expectedSteps[i] &&
+                        c.recordingFrameCount() == 1800,
                     "scenario derived steps and recording frame count");
             require(c.gravity == 1.0f && c.softening == 0.05f && c.timestep == 0.001f && c.seed == 42,
                     "shared scenario physics parameters");
+            require(c.integrator == (i == 0 ? "semi-implicit-euler" : "leapfrog"),
+                    "scenario preset integrator");
             std::size_t previous = 0;
             for (std::size_t frame = 0; frame < 1800; ++frame) {
                 const auto step = recordingStep(frame, 1800, expectedSteps[i]);

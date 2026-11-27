@@ -184,6 +184,7 @@ const char* scenarioName(const std::string& scenario) {
     if (scenario == "disk") return "disk";
     if (scenario == "encounter") return "encounter";
     if (scenario == "collapse") return "collapse";
+    if (scenario == "milky_way" || scenario == "milky-way") return "milky_way";
     throw std::invalid_argument("unknown experiment scenario: " + scenario);
 }
 

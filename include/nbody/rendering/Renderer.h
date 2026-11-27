@@ -50,7 +50,7 @@ class Renderer {
     bool prevSpace_ = false, prevR_ = false;
     double lastMouseX_ = 0, lastMouseY_ = 0;
     int presetRequest_ = 0;
-    bool prevPreset_[5]{};
+    bool prevPreset_[6]{};
     int playbackStep_ = 0;
     bool prevLeft_ = false, prevRight_ = false, prevFaster_ = false, prevSlower_ = false;
     bool prevDensity_ = false, densityMode_ = false;

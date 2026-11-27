@@ -157,7 +157,7 @@ int main() {
         auto cold = createInitialConditions("collapse", 1000, 77, G);
         for (const auto& particle : cold)
             check(normSquared(particle.velocity) == 0, "cold collapse starts with zero velocity");
-        for (const std::string preset : {"plummer", "disk", "encounter", "collapse"}) {
+        for (const std::string preset : {"plummer", "disk", "encounter", "collapse", "milky_way"}) {
             const auto first = createInitialConditions(preset, 101, 321, G);
             const auto second = createInitialConditions(preset, 101, 321, G);
             check(first.size() == 101 && second.size() == first.size(),
@@ -182,7 +182,8 @@ int main() {
                 totalMomentum += particle.velocity * particle.mass;
                 totalMass += particle.mass;
             }
-            if (preset == "plummer" || preset == "disk" || preset == "encounter") {
+            if (preset == "plummer" || preset == "disk" || preset == "encounter" ||
+                preset == "milky_way") {
                 check(norm(centerOfMass / totalMass) < 1e-10, "scenario center-of-mass position");
                 check(norm(totalMomentum) < 1e-10, "scenario center-of-mass velocity");
             }
@@ -197,6 +198,52 @@ int main() {
                     "equal encounter component masses independent of particle split");
             }
         }
+        const auto galaxy = createInitialConditions("milky_way", 4096, 1234, G, .05);
+        const auto repeatedGalaxy = createInitialConditions("milky_way", 4096, 1234, G, .05);
+        std::size_t armAligned = 0, armCandidates = 0;
+        for (std::size_t i = 0; i < galaxy.size(); ++i) {
+            const auto& p = galaxy[i];
+            check(p.mass > 0 && p.position.x == repeatedGalaxy[i].position.x &&
+                      p.velocity.z == repeatedGalaxy[i].velocity.z,
+                  "Milky Way positive masses and deterministic generation");
+            const double radius = std::hypot(p.position.x, p.position.z);
+            if (radius >= 2.0 && radius <= 9.5) {
+                const double angle = std::atan2(p.position.z, p.position.x);
+                const double armPhase = std::log(radius / 1.55) / std::tan(17.0 * 3.141592653589793 / 180.0);
+                const double residual = std::remainder(angle - armPhase, 3.141592653589793);
+                ++armCandidates;
+                if (std::abs(residual) < .22) ++armAligned;
+            }
+        }
+        check(armCandidates > 1000 && static_cast<double>(armAligned) / armCandidates > .55,
+              "Milky Way two-arm density contrast");
+        auto shortGalaxy = createInitialConditions("milky_way", 128, 1234, G, .05);
+        const double galaxyEnergy0 = energy(shortGalaxy, G, .05);
+        auto armFraction = [](const std::vector<Particle>& particles) {
+            std::size_t aligned = 0, candidates = 0;
+            for (const auto& p : particles) {
+                const double radius = std::hypot(p.position.x, p.position.z);
+                if (radius < 2.0 || radius > 9.5) continue;
+                const double angle = std::atan2(p.position.z, p.position.x);
+                const double phase = std::log(radius / 1.55) /
+                                     std::tan(17.0 * 3.141592653589793 / 180.0);
+                ++candidates;
+                if (std::abs(std::remainder(angle - phase, 3.141592653589793)) < .28) ++aligned;
+            }
+            return candidates ? static_cast<double>(aligned) / candidates : 0.0;
+        };
+        const double galaxyArmFraction0 = armFraction(shortGalaxy);
+        for (int step = 0; step < 100; ++step)
+            solver->step(shortGalaxy, .001, G, .05, Integrator::Leapfrog);
+        const double galaxyEnergyDrift =
+            std::abs((energy(shortGalaxy, G, .05) - galaxyEnergy0) / galaxyEnergy0);
+        check(galaxyEnergyDrift < .03, "Milky Way small direct-force energy conservation");
+        const double galaxyArmFraction1 = armFraction(shortGalaxy);
+        check(galaxyArmFraction1 > .65 * galaxyArmFraction0,
+              "Milky Way arms remain recognizable during a short direct-force evolution");
+        std::cout << "Milky Way small direct run: relative energy drift=" << galaxyEnergyDrift
+                  << ", arm alignment=" << galaxyArmFraction0 << " -> " << galaxyArmFraction1
+                  << " over simulated time 0.1\n";
         auto conv = [&](Integrator method, double dt) {
             auto p = createBinary(1, 1, 2, G);
             auto initial = createBinary(1, 1, 2, G);

@@ -169,7 +169,7 @@ void Renderer::processInput() {
         paused_ = !paused_;
     if (edge(GLFW_KEY_R, prevR_))
         resetRequested_ = true;
-    for (int k = 0; k < 5; k++)
+    for (int k = 0; k < 6; k++)
         if (edge(GLFW_KEY_1 + k, prevPreset_[k]))
             presetRequest_ = k + 1;
     if (edge(GLFW_KEY_RIGHT, prevRight_))
