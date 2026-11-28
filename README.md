@@ -179,3 +179,15 @@ CPU tests cover shared parameters, derived step counts, deterministic initializa
 ```bash
 ctest --test-dir build --output-on-failure
 ```
+
+
+## Integrated GPU backends and A100 evidence
+
+The existing Simulation/viewer/recording interfaces support `cuda-naive`, `cuda-tiled`, `cuda-packed-naive`, `cuda-packed-tiled`, `cuda-fused`, and `cuda-bh` through a common resident GPU engine. GPU stepping supports semi-implicit Euler; select it explicitly when a scenario config defaults to leapfrog. CPU backends, `milky_way`, and the existing viewer controls are retained.
+
+- [GPU integration and step-by-step testing (Chinese)](scripts/GPU_TESTING_zh.md)
+- [Measured A100 results, limitations and provenance](experiments/results/gpu/README.md)
+- Code stays under `include/`, `src/`, `scripts/`, `tests/`; settings/results stay under `experiments/`. No new top-level tool project is required.
+- Start with `submit_gpu_recheck.py --check-only --submit` on LS6 to validate build, GPU correctness and recording without repeating the performance sweep. A new run freezes its source files/config/hashes; use an output directory outside the repo.
+
+Existing A100 CSVs are historical measurements of the v2 source, not a new measurement of a binary rebuilt from this branch. Raw profiler binaries and large recordings remain offline.

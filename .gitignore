@@ -14,3 +14,12 @@ slurm-*.err
 /nbody_simulate
 /nbody_benchmark
 /nbody_viewer
+
+# Curated GPU research evidence (raw profiler binaries remain offline).
+!experiments/results/gpu/
+!experiments/results/gpu/**/*.csv
+__pycache__/
+*.py[cod]
+*.ncu-rep
+*.nsys-rep
+GPU_SOURCE_MANIFEST.json

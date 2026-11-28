@@ -1,0 +1,64 @@
+{
+  "created_utc": "2026-11-24T19:01:00.666294+00:00",
+  "status": "V2 RECORDING FIX PREPARED AND LOCALLY CHECKED; NEW A100 RECHECK NOT SUBMITTED",
+  "upstream_commit": "f64319430e7aa9f4f5e31abaf1bed79fc714fc9d",
+  "cpu_ctest": {
+    "passed": 4,
+    "failed": 0,
+    "build": "CUDA OFF, OpenGL OFF, Release"
+  },
+  "workflow_tests": {
+    "passed": 12,
+    "failed": 0,
+    "uses_synthetic_CPU_only_fixtures": true
+  },
+  "slurm_bash_syntax": "passed",
+  "cuda_compile": "passed: Windows CUDA 13.5.37, MSVC 19.51, sm_80",
+  "viewer_compile": "passed; no window opened",
+  "compiled_targets": {
+    "nbody_simulate": {
+      "bytes": 785408,
+      "sha256": "1115745343da5c8b78af44fbcdfa07f1bdea36c58165b3a1df36ec85f21b0e66"
+    },
+    "nbody_benchmark": {
+      "bytes": 697856,
+      "sha256": "96c76094b3dad9c8aad0313481bb2368779355409189bedb6b55e62648a587d9"
+    },
+    "nbody_gpu_recheck": {
+      "bytes": 670208,
+      "sha256": "60fd91f73dcc96343e81cc87e1c8624ed40616dbbc021cab5b2cd43a06323464"
+    },
+    "nbody_recording_inspect": {
+      "bytes": 588800,
+      "sha256": "232984aa3ea5a8d35c07d139a4e12effaa509209f6d681c8fc01a5731ed59b96"
+    },
+    "nbody_viewer": {
+      "bytes": 1137664,
+      "sha256": "e5548e75e9e60a671738a79c44bea26af3960cc20ff51552eb86b6ee59d4a3d8"
+    },
+    "nbody_gpu_integration_tests": {
+      "bytes": 687616,
+      "sha256": "ca0078577fed5fa6423b2bca8ffc00dae6382e5db572147fbad2bfa2c38ae7d6"
+    },
+    "nbody_gpu_protocol_tests": {
+      "bytes": 558080,
+      "sha256": "6d1c0c26690df74919eb366fc68fc1a641862230f5a6c876f00bd420ab90b9df"
+    },
+    "nbody_recording_backend_tests": {
+      "bytes": 638464,
+      "sha256": "a9dd8b9c9df41e8ac0807bea0cd5a27022643320abc409d7ea173a8ea47c9b67"
+    }
+  },
+  "kernel_arithmetic": "retained from prior lab; only namespace/header and configurePhysics setter changed",
+  "cpu_recording_roundtrip": {
+    "frames": 3,
+    "particles": 65,
+    "last_step": 4,
+    "backend": "sequential",
+    "finite": true
+  },
+  "gpu_runtime_tests": "NOT RUN LOCALLY; mandatory GPU build gate on TACC",
+  "tacc_cuda12_8_runtime": "NOT YET VALIDATED ON TACC",
+  "new_gpu_measurements": 0,
+  "github_writes": 0
+}

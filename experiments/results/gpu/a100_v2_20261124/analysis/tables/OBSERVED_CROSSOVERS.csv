@@ -1,0 +1,10 @@
+﻿scenario,theta,previous_tested_N,first_tested_N_faster_in_all_sessions,first_speedup,first_all_3_session_CIs_above_one,note
+plummer,0.375,262144,1048576,1.9943663298684657,True,Relative to predeclared direct. Only discrete observed crossing; no unique threshold claim.
+plummer,0.5,49152,57344,1.1416557012340434,True,Relative to predeclared direct. Only discrete observed crossing; no unique threshold claim.
+plummer,0.75,8192,32768,1.3009690212935578,True,Relative to predeclared direct. Only discrete observed crossing; no unique threshold claim.
+disk,0.375,,32768,1.742925709771088,True,Relative to predeclared direct. Only discrete observed crossing; no unique threshold claim.
+disk,0.5,,32768,2.6206746054382584,True,Relative to predeclared direct. Only discrete observed crossing; no unique threshold claim.
+disk,0.75,,32768,4.6847573431682425,True,Relative to predeclared direct. Only discrete observed crossing; no unique threshold claim.
+collapse,0.375,262144,1048576,1.9690930201168064,True,Relative to predeclared direct. Only discrete observed crossing; no unique threshold claim.
+collapse,0.5,32768,65536,1.2617198798723908,True,Relative to predeclared direct. Only discrete observed crossing; no unique threshold claim.
+collapse,0.75,,32768,1.767144938289464,True,Relative to predeclared direct. Only discrete observed crossing; no unique threshold claim.

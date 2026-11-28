@@ -16,6 +16,15 @@
 #include "nbody/Simulation.h"
 
 namespace {
+const char* compilerDescription() {
+#ifdef __VERSION__
+    return __VERSION__;
+#elif defined(_MSC_VER)
+    return "MSVC";
+#else
+    return "unknown";
+#endif
+}
 using Clock = std::chrono::steady_clock;
 
 double median(std::vector<double> values) {
@@ -31,7 +40,7 @@ std::unique_ptr<nbody::Solver> solver(nbody::Backend backend, int threads, int b
     if (backend == nbody::Backend::BarnesHut) return nbody::makeBarnesHutSolver(theta);
     if (backend == nbody::Backend::BarnesHutOpenMP)
         return nbody::makeOpenMPBarnesHutSolver(theta, threads, schedule);
-    return nbody::makeCudaSolver(backend, blockSize);
+    return nbody::makeCudaSolver(backend, blockSize, theta);
 }
 
 struct Variant {
@@ -67,7 +76,7 @@ int main(int argc, char** argv) {
                 return std::string(argv[++i]);
             };
             if (arg == "--help") {
-                std::cout << "nbody_benchmark [--backend all|sequential|openmp|simd-soa|barnes-hut|barnes-hut-openmp|cuda-naive|cuda-tiled] "
+                std::cout << "nbody_benchmark [--backend all|sequential|openmp|simd-soa|barnes-hut|barnes-hut-openmp|cuda-naive|cuda-tiled|cuda-packed-naive|cuda-packed-tiled|cuda-fused|cuda-bh] "
                              "[--scenario NAME] [--particle-counts 1024,2048,...] [--steps N] "
                              "[--repetitions N] [--threads N | --thread-counts 1,2,4,...] "
                              "[--theta-values 0.2,0.3,0.5,0.7,1.0] "
@@ -178,7 +187,7 @@ int main(int argc, char** argv) {
                                                            config.softening);
             const bool needsBhReference =
                 backendFilter == "all" || backendFilter == "barnes-hut" ||
-                backendFilter == "barnes-hut-openmp";
+                backendFilter == "barnes-hut-openmp" || backendFilter == "cuda-bh";
             std::vector<nbody::Vec3f> directReference;
             if (needsBhReference) {
                 directReference =
@@ -232,6 +241,16 @@ int main(int argc, char** argv) {
                 variants.push_back({nbody::Backend::CudaTiled, 0, blockSize, 0.0f,
                                     nbody::BarnesHutSchedule::Static});
 
+            if ((backendFilter == "all" && nbody::cudaBackendAvailable()) || backendFilter == "cuda-packed-naive")
+                variants.push_back({nbody::Backend::CudaPackedNaive, 0, blockSize, 0.0f, nbody::BarnesHutSchedule::Static});
+            if ((backendFilter == "all" && nbody::cudaBackendAvailable()) || backendFilter == "cuda-packed-tiled")
+                variants.push_back({nbody::Backend::CudaPackedTiled, 0, blockSize, 0.0f, nbody::BarnesHutSchedule::Static});
+            if ((backendFilter == "all" && nbody::cudaBackendAvailable()) || backendFilter == "cuda-fused")
+                variants.push_back({nbody::Backend::CudaFused, 0, blockSize, 0.0f, nbody::BarnesHutSchedule::Static});
+            if ((backendFilter == "all" && nbody::cudaBackendAvailable()) || backendFilter == "cuda-bh")
+                for (float angle : thetaValues)
+                    variants.push_back({nbody::Backend::CudaBarnesHut, 0, blockSize, angle, nbody::BarnesHutSchedule::Static});
+
             double sequentialMedian = 0.0;
             std::map<int, double> openmpDirectMedians;
             std::map<float, double> sequentialBarnesHutMedians;
@@ -240,7 +259,8 @@ int main(int argc, char** argv) {
                 double maxRelativeError = 0.0, normalizedRmsError = 0.0;
                 double maxAbsoluteError = 0.0, rmsAbsoluteError = 0.0;
                 if (variant.backend == nbody::Backend::BarnesHut ||
-                    variant.backend == nbody::Backend::BarnesHutOpenMP) {
+                    variant.backend == nbody::Backend::BarnesHutOpenMP ||
+                    variant.backend == nbody::Backend::CudaBarnesHut) {
                     const auto approximation =
                         solver(variant.backend, variant.threads, variant.blockSize, variant.theta,
                                variant.schedule)
@@ -373,7 +393,7 @@ int main(int argc, char** argv) {
                         << config.softening << ',' << config.gravity << ',' << config.seed << ','
                         << steps << ',' << repetition + 1 << ',' << forceSamples[repetition] << ','
                         << integrationSamples[repetition] << ',' << wallSamples[repetition] << ','
-                        << med << ',' << interactionCount / wallSamples[repetition] << ','
+                        << med << ',' << (variant.backend == nbody::Backend::CudaBarnesHut ? std::string{} : std::to_string(interactionCount / wallSamples[repetition])) << ','
                         << sampleSpeedup << ',' << sampleEfficiency << ','
                         << transferSamples[repetition] << ','
                         << wallSamples[repetition] + transferSamples[repetition] << ','
@@ -389,7 +409,7 @@ int main(int argc, char** argv) {
                         << meanRelativeError << ',' << p95RelativeError << ','
                         << maxRelativeError << ',' << normalizedRmsError << ','
                         << speedupVsSequentialBarnesHut << ',' << speedupVsOpenMPDirect << ",\""
-                        << __VERSION__ << "\",\"" << nbody::hardwareDescription() << "\","
+                        << compilerDescription() << "\",\"" << nbody::hardwareDescription() << "\","
                         << maxAbsoluteError << ',' << rmsAbsoluteError << '\n';
                     csv.flush();
                 }

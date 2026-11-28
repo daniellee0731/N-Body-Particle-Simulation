@@ -72,6 +72,30 @@ std::string readString(std::istream& s, std::size_t n) {
         v.resize(end);
     return v;
 }
+// Keep the v1-v4 16-byte backend field readable by existing viewers. The
+// public metadata exposes canonical names; only the on-disk tag is shortened.
+struct BackendTag { const char* full; const char* tag; };
+constexpr BackendTag backendTags[] = {
+    {"cuda-packed-naive", "cuda-pnaive"},
+    {"cuda-packed-tiled", "cuda-ptiled"},
+    {"barnes-hut-openmp", "bh-openmp"},
+};
+std::string encodeBackend(const std::string& name) {
+    for (const auto& entry : backendTags)
+        if (name == entry.full) return entry.tag;
+    return name;
+}
+std::string decodeBackend(const std::string& tag) {
+    for (const auto& entry : backendTags)
+        if (tag == entry.tag) return entry.full;
+    return tag;
+}
+void validateString(const std::string& value, std::size_t capacity, const char* field) {
+    if (value.size() >= capacity)
+        throw std::invalid_argument(std::string("trajectory ") + field +
+                                    " metadata exceeds " + std::to_string(capacity - 1) +
+                                    " bytes: " + value);
+}
 constexpr std::uint64_t v1HeaderSize = 168;
 constexpr std::uint64_t v2HeaderSize = 176;
 constexpr std::uint64_t v3HeaderSize = 184;
@@ -83,6 +107,13 @@ TrajectoryWriter::TrajectoryWriter(const std::string& path, const TrajectoryMeta
         !(m.gravity >= 0) || !std::isfinite(m.gravity) || !(m.softening > 0) ||
         !std::isfinite(m.softening) || !(m.playbackFps > 0) || !std::isfinite(m.playbackFps))
         throw std::invalid_argument("invalid trajectory metadata");
+    // Validate before creating .partial. A constructor that throws does not
+    // run this object's destructor, so late validation would leave an orphan.
+    const auto backendTag = encodeBackend(m.backend);
+    validateString(m.preset, 64, "preset");
+    validateString(backendTag, 16, "backend");
+    validateString(m.integrator, 24, "integrator");
+    validateString(m.precision, 8, "precision");
     if (std::filesystem::exists(outputPath_))
         throw std::runtime_error("trajectory output already exists: " + path);
     if (std::filesystem::exists(temporaryPath_))
@@ -102,7 +133,7 @@ TrajectoryWriter::TrajectoryWriter(const std::string& path, const TrajectoryMeta
     writeF64(file_, m.gravity);
     writeF64(file_, m.softening);
     writeString(file_, m.preset, 64);
-    writeString(file_, m.backend, 16);
+    writeString(file_, backendTag, 16);
     writeString(file_, m.integrator, 24);
     writeF64(file_, m.playbackFps);
     writeString(file_, m.precision, 8);
@@ -195,7 +226,7 @@ TrajectoryReader::TrajectoryReader(const std::string& path) {
     metadata_.gravity = readF64(file_);
     metadata_.softening = readF64(file_);
     metadata_.preset = readString(file_, 64);
-    metadata_.backend = readString(file_, 16);
+    metadata_.backend = decodeBackend(readString(file_, 16));
     metadata_.integrator = readString(file_, version >= 4 ? 24 : 16);
     if (version >= 2)
         metadata_.playbackFps = readF64(file_);
