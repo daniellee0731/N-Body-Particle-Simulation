@@ -9,6 +9,9 @@
 
 set -euo pipefail
 
+module purge
+module load gcc/13.2.0
+
 ROOT="/work/11862/yl46633/Multithread/N-Body-Particle-Simulation"
 cd "$ROOT"
 
