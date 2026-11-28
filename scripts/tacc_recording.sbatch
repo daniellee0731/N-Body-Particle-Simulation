@@ -3,7 +3,7 @@
 #SBATCH --partition=normal
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
-#SBATCH --cpus-per-task=32
+#SBATCH --cpus-per-task=128
 #SBATCH --time=12:00:00
 #SBATCH --output=slurm-%j.out
 
@@ -27,6 +27,12 @@ case "$SCENARIO" in
         THREADS=128
 	STEPS=100000
         ;;
+    disk)
+	PARTICLES=32768
+	BACKEND="barnes-hut-openmp"
+	THREADS=128
+	STEPS=100000
+	;;
     encounter)
         PARTICLES=65536
         BACKEND="barnes-hut-openmp"
