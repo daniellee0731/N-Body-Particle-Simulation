@@ -1,4 +1,4 @@
-# Benchmark results
+## Benchmark results
 
 Generated CSVs are host-specific outputs ignored by Git. Keep each run under a unique filename; the benchmark opens `--output` in truncate mode. Preserve earlier results when repeating a run.
 
