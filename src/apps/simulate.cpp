@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <chrono>
 #include <iostream>
 #include <limits>
@@ -32,13 +33,17 @@ std::unique_ptr<nbody::Solver> makeSolver(nbody::Backend backend, int threads, i
         case nbody::Backend::BarnesHutOpenMP:
             return nbody::makeOpenMPBarnesHutSolver(theta, threads, schedule);
         case nbody::Backend::CudaNaive:
-        case nbody::Backend::CudaTiled: return nbody::makeCudaSolver(backend, blockSize);
+        case nbody::Backend::CudaPackedNaive:
+        case nbody::Backend::CudaPackedTiled:
+        case nbody::Backend::CudaFused:
+        case nbody::Backend::CudaBarnesHut:
+        case nbody::Backend::CudaTiled: return nbody::makeCudaSolver(backend, blockSize, theta);
     }
     throw std::invalid_argument("unsupported backend");
 }
 
 void usage() {
-    std::cout << "nbody_simulate --backend sequential|openmp|simd-soa|barnes-hut|barnes-hut-openmp|cuda-naive|cuda-tiled "
+    std::cout << "nbody_simulate --backend sequential|openmp|simd-soa|barnes-hut|barnes-hut-openmp|cuda-naive|cuda-tiled|cuda-packed-naive|cuda-packed-tiled|cuda-fused|cuda-bh "
                  "--scenario two_body|plummer|disk|encounter|collapse|milky_way [options]\n"
                  "Options: --config FILE --particles N --threads N --theta THETA --schedule NAME --block-size N --steps N --timestep DT "
                  "--softening E --gravity G --seed N --integrator semi-implicit-euler|leapfrog "
@@ -181,7 +186,22 @@ int main(int argc, char** argv) {
         if (writer && nextFrame != experiment.recordingFrameCount())
             throw std::runtime_error("recording scheduler did not produce the requested frame count");
         simulation.validate();
-        if (writer) writer->finish();
+        if (writer) {
+            writer->finish();
+            // Keep .nbody format backward compatible. Extra run settings are
+            // recorded beside it, including BH theta, which its header lacks.
+            std::ofstream manifest(output + ".run.json");
+            if (!manifest) throw std::runtime_error("cannot write recording run metadata");
+            manifest << "{\n  \"backend\": \"" << backendText
+                     << "\",\n  \"theta\": " << theta
+                     << ",\n  \"block_size\": " << blockSize
+                     << ",\n  \"steps\": " << steps
+                     << ",\n  \"seed\": " << config.seed
+                     << ",\n  \"timestep\": " << config.timestep
+                     << ",\n  \"softening\": " << config.softening
+                     << ",\n  \"gravity\": " << config.gravity << "\n}\n";
+            if (!manifest) throw std::runtime_error("recording run metadata write failed");
+        }
         const auto timings = simulation.timings();
         std::cout << "backend=" << backendText << " precision=single scenario=" << scenario
                   << " particles=" << count << " steps=" << steps << " timestep=" << config.timestep

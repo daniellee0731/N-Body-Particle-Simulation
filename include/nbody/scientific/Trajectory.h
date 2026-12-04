@@ -16,6 +16,8 @@ struct TrajectoryMetadata {
 
 // Versions 2 and 3 add playback FPS and precision metadata to the original fixed-width header.
 // All versions store frames of xyz IEEE-754 float positions in particle order.
+// On disk, backend uses a 16-byte field. Known long names use short tags
+// (cuda-pnaive, cuda-ptiled, bh-openmp); this reader restores canonical names.
 class TrajectoryWriter {
    public:
     TrajectoryWriter(const std::string& path, const TrajectoryMetadata& metadata);

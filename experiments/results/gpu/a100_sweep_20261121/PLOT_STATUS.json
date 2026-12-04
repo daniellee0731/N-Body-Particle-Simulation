@@ -1,0 +1,4 @@
+{
+  "status": "skipped",
+  "reason": "Plots disabled; CSV/Markdown collection does not require NumPy"
+}

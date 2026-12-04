@@ -15,7 +15,10 @@ std::string hardwareDescription() {
            std::to_string(std::thread::hardware_concurrency());
 }
 
-std::unique_ptr<Solver> makeCudaSolver(Backend, int) {
+std::unique_ptr<Solver> makeCudaSolver(Backend, int, float) {
+    throw std::runtime_error("CUDA backend is not available in this build");
+}
+std::unique_ptr<Solver> makeGpuVariantSolver(const std::string&, int, float) {
     throw std::runtime_error("CUDA backend is not available in this build");
 }
 #endif
@@ -42,8 +45,12 @@ Backend parseBackend(const std::string& name) {
     if (name == "cuda-tiled") {
         return Backend::CudaTiled;
     }
+    if (name == "cuda-packed-naive") return Backend::CudaPackedNaive;
+    if (name == "cuda-packed-tiled") return Backend::CudaPackedTiled;
+    if (name == "cuda-fused") return Backend::CudaFused;
+    if (name == "cuda-bh") return Backend::CudaBarnesHut;
     throw std::invalid_argument(
-        "backend must be sequential, openmp, simd-soa, barnes-hut, barnes-hut-openmp, cuda-naive, or cuda-tiled");
+        "backend must be sequential, openmp, simd-soa, barnes-hut, barnes-hut-openmp, cuda-naive, cuda-tiled, cuda-packed-naive, cuda-packed-tiled, cuda-fused, or cuda-bh");
 }
 
 const char* backendName(Backend backend) {
@@ -62,6 +69,11 @@ const char* backendName(Backend backend) {
             return "cuda-naive";
         case Backend::CudaTiled:
             return "cuda-tiled";
+        case Backend::CudaPackedNaive: return "cuda-packed-naive";
+        case Backend::CudaPackedTiled: return "cuda-packed-tiled";
+        case Backend::CudaFused: return "cuda-fused";
+        case Backend::CudaBarnesHut: return "cuda-bh";
+
     }
     return "unknown";
 }

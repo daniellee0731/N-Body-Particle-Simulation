@@ -23,11 +23,11 @@ std::unique_ptr<nbody::Solver> makeSolver(nbody::Backend backend, int threads, i
     if (backend == nbody::Backend::BarnesHut) return nbody::makeBarnesHutSolver(theta);
     if (backend == nbody::Backend::BarnesHutOpenMP)
         return nbody::makeOpenMPBarnesHutSolver(theta, threads, schedule);
-    return nbody::makeCudaSolver(backend, blockSize);
+    return nbody::makeCudaSolver(backend, blockSize, theta);
 }
 
 void usage() {
-    std::cout << "nbody_viewer [--backend sequential|openmp|simd-soa|barnes-hut|barnes-hut-openmp|cuda-naive|cuda-tiled] "
+    std::cout << "nbody_viewer [--backend sequential|openmp|simd-soa|barnes-hut|barnes-hut-openmp|cuda-naive|cuda-tiled|cuda-packed-naive|cuda-packed-tiled|cuda-fused|cuda-bh] "
                  "[--threads N] [--theta THETA] [--schedule NAME] [--block-size N] [--scenario NAME] [--particles N] "
                  "[--timestep DT] [--softening E] [--gravity G] [--seed N] "
                  "[--integrator euler|leapfrog] [--playback FILE]\n"

@@ -1,0 +1,13 @@
+{
+  "complete": true,
+  "build_gate_passed": true,
+  "sessions_planned": 3,
+  "unit_status_counts": {
+    "complete": 51
+  },
+  "benchmark_samples": 5790,
+  "accuracy_settings": 51,
+  "all_included_samples_reach_actual_minimum": true,
+  "gpu_results": "NEW measured results",
+  "note": "Empty/missing output is never interpreted as zero runtime. No NumPy dependency."
+}

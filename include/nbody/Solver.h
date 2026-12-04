@@ -33,6 +33,9 @@ class Solver {
     virtual bool supports(Integrator integrator) const = 0;
     virtual std::vector<Vec3f> accelerations(const ParticleState& state,
                                               const SimulationConfig& config) = 0;
+    // Explicitly upload/reset GPU state. CPU solvers already operate on the
+    // caller's host state, so their default implementation does no extra work.
+    virtual void upload(const ParticleState&, const SimulationConfig&) {}
     virtual void step(ParticleState& state, const SimulationConfig& config) = 0;
     virtual void synchronize(ParticleState&) const {}
     virtual SolverTimings timings() const = 0;
@@ -49,7 +52,10 @@ BarnesHutSchedule parseBarnesHutSchedule(const std::string& name);
 const char* barnesHutScheduleName(BarnesHutSchedule schedule);
 bool cudaBackendAvailable();
 std::string hardwareDescription();
-std::unique_ptr<Solver> makeCudaSolver(Backend backend, int blockSize = 256);
+std::unique_ptr<Solver> makeCudaSolver(Backend backend, int blockSize = 256, float theta = 0.5f);
+// Research variants share the same production adapter and resident-state rules.
+std::unique_ptr<Solver> makeGpuVariantSolver(const std::string& variant,
+                                           int blockSize = 256, float theta = 0.5f);
 Backend parseBackend(const std::string& name);
 const char* backendName(Backend backend);
 

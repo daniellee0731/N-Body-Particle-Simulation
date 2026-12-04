@@ -1,0 +1,14 @@
+{
+  "upstream_repo": "daniellee0731/N-Body-Particle-Simulation",
+  "upstream_commit": "f64319430e7aa9f4f5e31abaf1bed79fc714fc9d",
+  "kernel_source": "nbody-gpu-lab-20261121/src/solver.cu",
+  "previous_A100_binary_sha256": "63c1f825324a3facfd98094c482398604e977c0702d3748d3de33876fe549266",
+  "status": "local integration; new A100 recheck NOT YET RUN",
+  "github_pushed": false,
+  "prior_summary_sha256": "c5633580257403b91c88b76e2b0cc4e463951512ec4da4f79f0f7d0ab661c30d",
+  "prior_screening_evidence": "configs/prior_A100_screening.csv",
+  "kernel_source_sha256": "fd9948c3230e685a3455840ba880150a20df7d874b422b459283830ba069c1bd",
+  "package_revision": "v2-recording-backend-compatibility",
+  "repair_reason": "TACC build 3610399 compiled successfully but recording validation rejected canonical backend names exceeding the 15-byte disk limit.",
+  "repair_scope": "Lossless canonical backend <-> short disk-tag mapping; pre-file string validation; CPU regression test; unique GPU-test temporary filename. No kernel arithmetic or sweep configuration change."
+}

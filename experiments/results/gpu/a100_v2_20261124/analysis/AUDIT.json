@@ -1,0 +1,48 @@
+{
+  "created_utc": "2026-11-28T20:45:45.906628+00:00",
+  "input_directory": "C:\\Users\\Zhang\\Downloads\\analysis",
+  "input_sha256": {
+    "ACCURACY.csv": "0800578b268e2ef0747dbec9876077e1c40309374562204a677d109f90086b6f",
+    "ACROSS_SESSIONS.csv": "4247d8136082865611af61125ba50c63a59425ce3804ce0755669e9875925ac4",
+    "BENCH_RAW.csv": "2316be8647ed7d81e0d825580a9170a22752e6c4182973fc45566693633cac48",
+    "BENCH_SUMMARY.csv": "9df18994a46f33282c60fc45d3384147a80c4cf67d7a4551eca886c2ba6635d0",
+    "ENVIRONMENTS.json": "0dc7c3efd3c9e19fc741d13ef6975af0d564138e2b59c17e1a98f05306e3f914",
+    "REPORT.md": "5a661348e68a452df2dc6fca90431cb873fde8bfa29bb8e25ebc4485d3400fe3",
+    "SESSION_PAIRED_SPEEDUP.csv": "f936c3866481683dabc275a48baca87d659afe6b683cd839321650d4ce7761cf",
+    "STATUS.json": "d93cacc40ff97339bb9aa8f53e39e7cfc097b042e3e2e0b0903eda96199b5bf4",
+    "UNIT_STATUS.csv": "1b47eee9039baada855ade0c3db2744bcf38f1dd0da3e1034699f4dfdd586de3"
+  },
+  "checks": 8909,
+  "passed": 8909,
+  "failures": [],
+  "unique_gpu_uuids": 2,
+  "timed_sample_min_ms": 1000.0469329999999,
+  "particles_by_scenario": {
+    "plummer": [
+      8192,
+      32768,
+      49152,
+      57344,
+      65536,
+      73728,
+      131072,
+      262144,
+      1048576
+    ],
+    "disk": [
+      32768,
+      65536,
+      262144,
+      1048576
+    ],
+    "collapse": [
+      32768,
+      65536,
+      262144,
+      1048576
+    ]
+  },
+  "analysis_scope": "CSV statistics independently checked; frozen remote source/config/binary/telemetry not present in this download; local prepared config matches observed case grid",
+  "new_gpu_runs": 0,
+  "github_writes": 0
+}
