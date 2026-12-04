@@ -9,7 +9,7 @@ import subprocess
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--executable", default="build/nbody_benchmark")
-    parser.add_argument("--output", default="experiments/results/cpu_scaling.csv")
+    parser.add_argument("--output", default="experiments/results/cpu/cpu-scaling.csv")
     parser.add_argument("--scenario", default="plummer")
     parser.add_argument("--steps", type=int, default=5)
     parser.add_argument("--repetitions", type=int, default=3)

@@ -13,7 +13,7 @@ fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BIN="$ROOT/build/nbody_benchmark"
-OUT="$ROOT/experiments/results"
+OUT="$ROOT/experiments/results/cpu"
 RUN_ID="${SLURM_JOB_ID}-$(date +%Y%m%d-%H%M%S)"
 
 mkdir -p "$OUT"
@@ -35,8 +35,8 @@ run_case() {
     local name="$1"
     shift
 
-    local csv="$OUT/${name}.csv"
-    local log="$OUT/${name}.txt"
+    local csv="$OUT/${name}-${RUN_ID}.csv"
+    local log="$OUT/${name}-${RUN_ID}.txt"
 
     {
         echo "Experiment: $EXP / $name"

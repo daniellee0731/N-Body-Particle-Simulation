@@ -8,7 +8,8 @@
 
 set -euo pipefail
 
-cd /work/11862/yl46633/Multithread/N-Body-Particle-Simulation
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
 
 # Prevent inherited single-thread restrictions.
 unset OMP_NUM_THREADS

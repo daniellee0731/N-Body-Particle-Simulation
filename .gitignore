@@ -16,8 +16,15 @@ slurm-*.err
 /nbody_viewer
 
 # Curated GPU research evidence (raw profiler binaries remain offline).
+!experiments/results/cpu/
+!experiments/results/cpu/README.md
+!experiments/results/cpu/*.csv
 !experiments/results/gpu/
+!experiments/results/gpu/**/
+!experiments/results/gpu/*.csv
 !experiments/results/gpu/**/*.csv
+!experiments/results/gpu/**/*.json
+!experiments/results/gpu/README.md
 __pycache__/
 *.py[cod]
 *.ncu-rep
